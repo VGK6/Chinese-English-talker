@@ -1,5 +1,13 @@
+import { useEffect, useRef, useState } from "react";
 import { useTheme, type ThemeMode } from "../hooks/useTheme";
-import PlaceholderPage from "./PlaceholderPage";
+import { db } from "../lib/db";
+import { getLearningSettings, saveLearningSettings, type LearningSettings } from "../lib/settings";
+import { applyImport, downloadExport, buildExportFile, hasSnapshot, previewImport, restoreSnapshot } from "../lib/export-import";
+import type { ExportFile, MergePlan } from "../lib/merge";
+import { clearAllLearning } from "../lib/decks";
+import Modal from "../components/Modal";
+import ConfirmDialog from "../components/ConfirmDialog";
+import { toast } from "../components/Toast";
 
 const MODE_LABELS: Record<ThemeMode, string> = {
   system: "跟随系统",
@@ -9,22 +17,93 @@ const MODE_LABELS: Record<ThemeMode, string> = {
 
 const MODE_ORDER: ThemeMode[] = ["system", "light", "dark"];
 
-const PENDING_SECTIONS = ["学习", "听力", "对话", "数据", "关于"];
-
+/** 设置页：外观（S0）+ 学习 / 数据（S1，蓝图 §七、§4.5） */
 export default function SettingsPage() {
   const { mode, setMode } = useTheme();
+  const [learning, setLearning] = useState<LearningSettings | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [newTarget, setNewTarget] = useState("");
+  const [reviewLimit, setReviewLimit] = useState("");
+  const [importOpen, setImportOpen] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [importData, setImportData] = useState<{ file: ExportFile; plan: MergePlan; fileName: string } | null>(null);
+  const [useFileSettings, setUseFileSettings] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [confirmRestore, setConfirmRestore] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    void (async () => {
+      const s = await getLearningSettings();
+      setLearning(s);
+      setNewTarget(String(s.dailyNewTarget));
+      setReviewLimit(String(s.dailyReviewLimit));
+    })();
+  }, []);
+
+  const saveLearning = async () => {
+    const n = Math.round(Number(newTarget));
+    const r = Math.round(Number(reviewLimit));
+    if (!Number.isFinite(n) || n < 1 || n > 100) {
+      toast("每日新词需在 1~100 之间");
+      return;
+    }
+    if (!Number.isFinite(r) || r < 10 || r > 500) {
+      toast("每日复习上限需在 10~500 之间");
+      return;
+    }
+    setSaving(true);
+    try {
+      const saved = await saveLearningSettings({ dailyNewTarget: n, dailyReviewLimit: r });
+      setLearning(saved);
+      toast("已保存，下次生成队列生效");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const doExport = async () => {
+    const file = await buildExportFile();
+    downloadExport(file);
+    toast("已导出 learning-export.json");
+  };
+
+  const onFilePicked = async (file: File) => {
+    try {
+      const raw = JSON.parse(await file.text()) as unknown;
+      const { file: parsed, plan } = await previewImport(raw);
+      setImportData({ file: parsed, plan, fileName: file.name });
+      setUseFileSettings(false);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const doImport = async () => {
+    if (!importData) return;
+    setImporting(true);
+    try {
+      const result = await applyImport(importData.file, useFileSettings);
+      toast(`导入完成：新增日志 ${result.logsAdded} 条，去重跳过 ${result.skipped} 条`);
+      setImportOpen(false);
+      setImportData(null);
+    } catch (err) {
+      toast(`导入失败，已自动恢复：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setImporting(false);
+    }
+  };
 
   return (
-    <PlaceholderPage
-      title="设置"
-      subtitle="外观 · 学习 · 听力 · 对话 · 数据 · 关于"
-      note="设置页其余分区由 F03 等后续窗口实现；本阶段仅「外观」可用。"
-    >
+    <section className="flex flex-col gap-4">
+      <header>
+        <h1 className="text-xl font-semibold md:text-2xl">设置</h1>
+        <p className="mt-1 text-sm text-muted">外观 · 学习 · 数据（听力/对话分区由后续窗口实现）</p>
+      </header>
+
       <section className="rounded-card border border-border bg-surface p-4">
         <h2 className="text-sm font-medium">外观</h2>
-        <p className="mt-1 text-xs text-muted">
-          主题：跟随系统 / 亮色 / 暗色，本机持久化；顶栏太阳/月亮按钮与之联动。
-        </p>
+        <p className="mt-1 text-xs text-muted">主题：跟随系统 / 亮色 / 暗色，本机持久化；顶栏太阳/月亮按钮与之联动。</p>
         <div className="mt-3 flex flex-wrap gap-2">
           {MODE_ORDER.map((item) => (
             <button
@@ -32,9 +111,7 @@ export default function SettingsPage() {
               type="button"
               onClick={() => setMode(item)}
               className={`rounded-btn border px-3 py-1.5 text-sm ${
-                mode === item
-                  ? "border-primary bg-primary/10 text-primary"
-                  : "border-border text-muted hover:bg-bg hover:text-text"
+                mode === item ? "border-primary bg-primary/10 text-primary" : "border-border text-muted hover:bg-bg hover:text-text"
               }`}
             >
               {MODE_LABELS[item]}
@@ -42,17 +119,179 @@ export default function SettingsPage() {
           ))}
         </div>
       </section>
-      <section className="grid gap-2 sm:grid-cols-2">
-        {PENDING_SECTIONS.map((name) => (
-          <div
-            key={name}
-            className="flex items-center justify-between rounded-card border border-border bg-surface px-4 py-3 text-sm text-muted"
+
+      <section className="rounded-card border border-border bg-surface p-4">
+        <h2 className="text-sm font-medium">学习</h2>
+        <p className="mt-1 text-xs text-muted">与首页「设置目标」同源；保存后从下一次生成队列起生效。</p>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <label className="block text-sm">
+            每日新词目标（1~100）
+            <input
+              type="number"
+              min={1}
+              max={100}
+              value={newTarget}
+              onChange={(e) => setNewTarget(e.target.value)}
+              className="mt-1 w-full rounded-btn border border-border bg-bg px-3 py-1.5"
+            />
+          </label>
+          <label className="block text-sm">
+            每日复习上限（10~500）
+            <input
+              type="number"
+              min={10}
+              max={500}
+              value={reviewLimit}
+              onChange={(e) => setReviewLimit(e.target.value)}
+              className="mt-1 w-full rounded-btn border border-border bg-bg px-3 py-1.5"
+            />
+          </label>
+        </div>
+        <div className="mt-3 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void saveLearning()}
+            disabled={saving || learning === null}
+            className="rounded-btn bg-primary px-3 py-1.5 text-sm text-primary-fg hover:opacity-90 disabled:opacity-50"
           >
-            <span>{name}</span>
-            <span className="text-xs">开发中</span>
-          </div>
-        ))}
+            保存
+          </button>
+          <span className="text-xs text-muted">学习模式：闪卡自评（一期固定）</span>
+        </div>
       </section>
-    </PlaceholderPage>
+
+      <section className="rounded-card border border-border bg-surface p-4">
+        <h2 className="text-sm font-medium">数据</h2>
+        <p className="mt-1 text-xs text-muted">
+          导出/导入为本地 JSON 文件（learning-export.json）；导入按日志重算卡片状态、词表并集去重；导入前自动快照，可一键恢复。
+        </p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => void doExport()}
+            className="rounded-btn border border-border px-3 py-1.5 text-sm text-muted hover:bg-bg hover:text-text"
+          >
+            导出复习数据
+          </button>
+          <button
+            type="button"
+            onClick={() => setImportOpen(true)}
+            className="rounded-btn border border-border px-3 py-1.5 text-sm text-muted hover:bg-bg hover:text-text"
+          >
+            导入复习数据
+          </button>
+          <button
+            type="button"
+            onClick={() => setConfirmRestore(true)}
+            className="rounded-btn border border-border px-3 py-1.5 text-sm text-muted hover:bg-bg hover:text-text"
+          >
+            恢复导入前备份
+          </button>
+          <button
+            type="button"
+            onClick={() => setConfirmClear(true)}
+            className="rounded-btn border border-danger/40 px-3 py-1.5 text-sm text-danger hover:bg-danger/10"
+          >
+            清除全部学习数据
+          </button>
+        </div>
+      </section>
+
+      <Modal
+        open={importOpen}
+        onClose={() => {
+          setImportOpen(false);
+          setImportData(null);
+        }}
+        title="导入复习数据"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                setImportOpen(false);
+                setImportData(null);
+              }}
+              className="rounded-btn border border-border px-3 py-1.5 text-sm text-muted hover:bg-bg hover:text-text"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              onClick={() => void doImport()}
+              disabled={!importData || importing}
+              className="rounded-btn bg-primary px-3 py-1.5 text-sm text-primary-fg hover:opacity-90 disabled:opacity-50"
+            >
+              确认导入
+            </button>
+          </>
+        }
+      >
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".json,application/json"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) void onFilePicked(file);
+            e.target.value = "";
+          }}
+        />
+        <div className="space-y-3">
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            className="w-full rounded-card border border-dashed border-border px-4 py-6 text-sm text-muted hover:border-primary/50 hover:text-primary"
+          >
+            {importData ? `已选择：${importData.fileName}` : "选择 learning-export.json 文件"}
+          </button>
+
+          {importData && (
+            <div className="rounded-btn bg-bg p-3 text-xs leading-relaxed">
+              <div>新增日志 {importData.plan.newLogCount} 条 · 重复跳过 {importData.plan.duplicateLogCount} 条</div>
+              <div>补建卡片 {importData.plan.newCardKeys.length} 张 · 新建自定义词书 {importData.plan.createdDeckIds.length} 本</div>
+              {importData.plan.deckWordAdds.length > 0 && (
+                <div>词书词表新增：{importData.plan.deckWordAdds.map((w) => `+${w.added}`).join("、")} 词</div>
+              )}
+              <label className="mt-2 flex items-center gap-2">
+                <input type="checkbox" checked={useFileSettings} onChange={(e) => setUseFileSettings(e.target.checked)} />
+                使用文件中的学习设置（默认保留本地设置）
+              </label>
+            </div>
+          )}
+        </div>
+      </Modal>
+
+      <ConfirmDialog
+        open={confirmRestore}
+        title="恢复导入前备份"
+        message="将把全部学习数据恢复为最近一次导入前的快照。当前进度将被覆盖，确认恢复？"
+        confirmLabel="恢复"
+        onCancel={() => setConfirmRestore(false)}
+        onConfirm={() => {
+          setConfirmRestore(false);
+          void hasSnapshot().then((ok) => {
+            if (!ok) {
+              toast("没有可用的导入前备份");
+              return;
+            }
+            void restoreSnapshot().then((done) => toast(done ? "已恢复导入前备份" : "恢复失败"));
+          });
+        }}
+      />
+
+      <ConfirmDialog
+        open={confirmClear}
+        title="清除全部学习数据"
+        message="将清空全部词书的复习记录并重置卡片为新卡（词表与收藏保留）。进度将丢失，确认清除？"
+        confirmLabel="清除"
+        onCancel={() => setConfirmClear(false)}
+        onConfirm={() => {
+          setConfirmClear(false);
+          void clearAllLearning().then(() => toast("学习数据已清除"));
+        }}
+      />
+    </section>
   );
 }

@@ -23,6 +23,11 @@ app/backend/config.json
 app/backend/data/
 app/frontend/.npm-cache/
 
+# S1 起：用户下载的词典大数据（不入 git；由 app/scripts/build-dicts.py 构建期读取）
+app/shared/data/ecdict/
+out-resources/ECDICT-1.0.28/
+out-resources/ecdict-sqlite-28/
+
 # 现有项目用户数据（音频/模型/会话，不入库）
 out-resources/English/library/
 out-resources/English/models/

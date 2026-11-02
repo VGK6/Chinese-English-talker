@@ -1,5 +1,6 @@
 import { Outlet, useLocation } from "react-router-dom";
 import { useIsMobile } from "../hooks/useIsMobile";
+import { Toaster } from "../components/Toast";
 import BottomTabBar from "./BottomTabBar";
 import GlobalControlBar from "./GlobalControlBar";
 import Sidebar from "./Sidebar";
@@ -23,6 +24,7 @@ export default function AppShell() {
         </main>
       </div>
       <BottomTabBar />
+      <Toaster />
     </div>
   );
 }

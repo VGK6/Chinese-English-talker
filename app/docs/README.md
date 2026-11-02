@@ -85,6 +85,7 @@ python -m venv .venv
 | 后端状态点红色 | 查看 `app/backend/logs/app.log` 与 `uvicorn.err.log`；确认 `backend/.venv` 已创建并装好依赖 |
 | 页面空白/接口 404 | 确认 dev.bat 完整跑完（两个服务都就绪）；前端 dev 下 `/api` 由 Vite 代理到 8000 |
 | PWA 安装按钮不出现 | dev 模式不注册 SW 属预期；需 `npm run build` 后用 `npm run preview` 或部署后验证 |
+| 修改前端端口后接口跨域 | 前端端口变更时，需同步修改 `app/backend/config.json` 的 `server.cors_origins`（T01-02） |
 
 ## 8. 契约与版本
 

@@ -43,4 +43,12 @@ def init_db() -> None:
             if version > current:
                 MIGRATIONS[version](conn)
                 conn.execute(f"PRAGMA user_version = {version}")
+        # T01-01：schema_version 由 PRAGMA user_version 派生写回，新增迁移自动同步
+        final_version = conn.execute("PRAGMA user_version").fetchone()[0]
+        conn.execute(
+            "INSERT OR REPLACE INTO meta (key, value, updated_at)"
+            " VALUES ('schema_version', ?, datetime('now'))",
+            (str(final_version),),
+        )
         conn.commit()
+
