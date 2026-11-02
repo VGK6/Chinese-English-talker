@@ -17,6 +17,12 @@ dist/
 .DS_Store
 Thumbs.db
 
+# S0 起运行期生成物（后端数据/配置、脚本 PID、npm 本地缓存）
+*.pid
+app/backend/config.json
+app/backend/data/
+app/frontend/.npm-cache/
+
 # 现有项目用户数据（音频/模型/会话，不入库）
 out-resources/English/library/
 out-resources/English/models/
