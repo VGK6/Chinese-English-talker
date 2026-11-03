@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import type { Line } from "@contracts";
+import { evaluateSentenceLoop, type LoopWindow } from "../lib/playback";
 import { lineIndexAt, wordIndexAt } from "../lib/transcript";
 
 export type LoopMode = "off" | "sentence" | "ab" | "whole";
@@ -52,6 +53,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const loopModeRef = useRef<LoopMode>("off");
   const linesRef = useRef<Line[] | null>(null);
   const abRef = useRef<{ start: number | null; end: number | null }>({ start: null, end: null });
+  /** FIX-01：单句循环锁定当前行（不受句间空隙影响） */
+  const sentenceWindowRef = useRef<LoopWindow | null>(null);
 
   const [track, setTrack] = useState<PlayerTrack | null>(null);
   const [lines, setLines] = useState<Line[] | null>(null);
@@ -87,18 +90,33 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         return;
       }
       const mode = loopModeRef.current;
-      const ls = linesRef.current;
       if (mode === "ab" && abRef.current.start !== null && abRef.current.end !== null && t >= abRef.current.end) {
         audio.currentTime = abRef.current.start / 1000;
-      } else if (mode === "sentence" && ls) {
-        const idx = lineIndexAt(ls, t);
-        if (idx >= 0 && t >= ls[idx].end_ms - 40) {
-          audio.currentTime = ls[idx].start_ms / 1000;
+      } else if (mode === "sentence") {
+        // FIX-01：窗口锁定，t 到达句尾（容差内）即回跳到句首，不依赖 lineIndexAt 的空隙行为
+        const seekTo = evaluateSentenceLoop(t, sentenceWindowRef.current);
+        if (seekTo !== null) {
+          audio.currentTime = seekTo / 1000;
+          setTimeMs(seekTo);
         }
       }
     });
     audio.addEventListener("loadedmetadata", () => setDurationMs((audio.duration || 0) * 1000));
-    audio.addEventListener("ended", () => setPlaying(false));
+    audio.addEventListener("ended", () => {
+      // 单句/区间循环兜底：ended 时回到窗口起点继续
+      const mode = loopModeRef.current;
+      if (mode === "sentence" && sentenceWindowRef.current) {
+        audio.currentTime = sentenceWindowRef.current.start_ms / 1000;
+        void audio.play().catch(() => setPlaying(false));
+        return;
+      }
+      if (mode === "ab" && abRef.current.start !== null && abRef.current.end !== null) {
+        audio.currentTime = abRef.current.start / 1000;
+        void audio.play().catch(() => setPlaying(false));
+        return;
+      }
+      setPlaying(false);
+    });
     audio.addEventListener("play", () => setPlaying(true));
     audio.addEventListener("pause", () => setPlaying(false));
     audioRef.current = audio;
@@ -117,6 +135,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       guardRef.current = null;
       setTrack(next);
       setLines(nextLines ?? null);
+      sentenceWindowRef.current = nextLines && nextLines.length > 0 ? nextLines[0] : null;
       setTimeMs(0);
       setDurationMs(0);
       audio.src = next.url;
@@ -166,6 +185,15 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     (mode: LoopMode) => {
       const audio = ensureAudio();
       audio.loop = mode === "whole";
+      if (mode === "sentence") {
+        // FIX-01：进入单句循环时锁定当前行
+        const ls = linesRef.current;
+        const t = (audioRef.current?.currentTime ?? 0) * 1000;
+        const idx = ls ? lineIndexAt(ls, t) : -1;
+        sentenceWindowRef.current = ls && idx >= 0 ? ls[idx] : null;
+      } else {
+        sentenceWindowRef.current = null;
+      }
       if (mode !== "ab") {
         setAbStart(null);
         setAbEnd(null);
@@ -190,6 +218,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const audio = ensureAudio();
       audio.currentTime = list[index].start_ms / 1000;
       setTimeMs(list[index].start_ms);
+      // FIX-01：跳句时同步锁定单句循环窗口
+      sentenceWindowRef.current = list[index];
       if (alsoPlay) void audio.play().catch(() => setPlaying(false));
     },
     [ensureAudio]

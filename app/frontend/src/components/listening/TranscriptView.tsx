@@ -8,6 +8,8 @@ interface TranscriptViewProps {
   showTranslation: boolean;
   onWordClick?: (word: string) => void;
   onSelectionChange?: (info: { text: string; startMs: number; endMs: number } | null) => void;
+  /** FIX-03：行尾显式「加入片段」按钮 */
+  onAddClip?: (index: number) => void;
 }
 
 function renderWords(line: Line, activeWord: number, onWordClick?: (word: string) => void) {
@@ -38,7 +40,7 @@ function renderWords(line: Line, activeWord: number, onWordClick?: (word: string
 }
 
 /** 字幕区：行级/词级高亮、点句跳转、拖选回调（S2 蓝图 §5.2） */
-export default function TranscriptView({ lines, showTranslation, onWordClick, onSelectionChange }: TranscriptViewProps) {
+export default function TranscriptView({ lines, showTranslation, onWordClick, onSelectionChange, onAddClip }: TranscriptViewProps) {
   const { currentLine, currentWord, jumpToLine } = usePlayer();
   const listRef = useRef<HTMLDivElement | null>(null);
 
@@ -92,7 +94,7 @@ export default function TranscriptView({ lines, showTranslation, onWordClick, on
           key={`${line.start_ms}-${index}`}
           data-line={index}
           onClick={() => jumpToLine(index, true)}
-          className={`cursor-pointer rounded-btn px-3 py-2 text-sm leading-relaxed transition-colors ${
+          className={`group cursor-pointer rounded-btn px-3 py-2 text-sm leading-relaxed transition-colors ${
             index === currentLine ? "bg-primary/10" : "hover:bg-bg"
           }`}
         >
@@ -100,6 +102,19 @@ export default function TranscriptView({ lines, showTranslation, onWordClick, on
           {renderWords(line, index === currentLine ? currentWord : -1, onWordClick)}
           {showTranslation && line.translation && (
             <span className="mt-0.5 block text-xs text-muted">{line.translation}</span>
+          )}
+          {onAddClip && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onAddClip(index);
+              }}
+              title="把该句加入片段库"
+              className="ml-2 shrink-0 rounded border border-border px-1.5 py-0.5 align-middle text-[10px] text-muted opacity-100 hover:border-primary/50 hover:text-primary md:opacity-0 md:group-hover:opacity-100"
+            >
+              ＋ 片段
+            </button>
           )}
         </p>
       ))}

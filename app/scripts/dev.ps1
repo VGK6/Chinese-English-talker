@@ -100,6 +100,27 @@ if (-not $ready) {
 }
 
 Write-Host '[dev] frontend ready: http://127.0.0.1:5173'
+
+# FIX-05a：输出局域网地址供手机访问（列出所有非回环 IPv4 与网卡名，提示优先 WLAN/热点）
+Write-Host '[dev] phone access (same Wi-Fi / hotspot as this PC):'
+$lanAddresses = @()
+try {
+    $lanAddresses = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction Stop |
+        Where-Object { $_.IPAddress -ne '127.0.0.1' -and $_.IPAddress -notlike '169.254.*' } |
+        Select-Object IPAddress, InterfaceAlias
+} catch {
+    $lanAddresses = @()
+}
+if ($lanAddresses.Count -gt 0) {
+    foreach ($addr in $lanAddresses) {
+        Write-Host ("[dev]   http://{0}:5173   (adapter: {1})" -f $addr.IPAddress, $addr.InterfaceAlias)
+    }
+    Write-Host '[dev]   pick the adapter of your Wi-Fi / hotspot (e.g. WLAN); virtual adapters (VMware/VPN) usually do not work.'
+} else {
+    Write-Host '[dev]   (no LAN IPv4 found; check network adapters)'
+}
+Write-Host '[dev]   hint: allow Node.js inbound on port 5173 in Windows Firewall; PWA install needs https (use Capacitor for phone app).'
+
 Start-Process 'http://127.0.0.1:5173'
 Write-Host '[dev] browser opened. Stop both services with scripts\stop.bat'
 exit 0

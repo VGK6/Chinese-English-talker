@@ -47,7 +47,10 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
-    host: "127.0.0.1",
+    // FIX-05a：监听所有网卡，手机（同一 Wi-Fi/热点）可访问 http://<PC-IP>:5173
+    host: "0.0.0.0",
+    // Vite 5.4.12+：允许局域网 IP 访问（仅开发服务器）
+    allowedHosts: true,
     fs: {
       // 允许读取 app/shared（contracts 与生成词包来源）
       allow: [fileURLToPath(new URL("..", import.meta.url))],

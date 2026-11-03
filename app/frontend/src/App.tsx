@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { ThemeProvider } from "./hooks/useTheme";
 import { PlayerProvider } from "./hooks/usePlayer";
+import { TranscribeTasksProvider } from "./lib/transcribe-store";
 import AppShell from "./layout/AppShell";
 import { initDatabaseIfNeeded } from "./lib/dict";
 import ChatPage from "./pages/ChatPage";
@@ -68,24 +69,26 @@ export default function App() {
   return (
     <ThemeProvider>
       <PlayerProvider>
-        <Routes>
-          <Route element={<AppShell />}>
-            <Route path="/" element={<Navigate to="/words" replace />} />
-            <Route path="/words" element={<WordsPage />} />
-            <Route path="/words/study" element={<StudyPage />} />
-            <Route path="/words/stats" element={<StatsPage />} />
-            <Route path="/words/favorites" element={<FavoritesPage />} />
-            <Route path="/words/inbox" element={<InboxPage />} />
-            <Route path="/listening" element={<ListeningPage />} />
-            <Route path="/listening/player/:id" element={<PlayerPage />} />
-            <Route path="/listening/dictation/:id" element={<DictationPage />} />
-            <Route path="/listening/clips" element={<ClipsPage />} />
-            <Route path="/listening/download" element={<DownloadPage />} />
-            <Route path="/chat" element={<ChatPage />} />
-            <Route path="/settings" element={<SettingsPage />} />
-            <Route path="*" element={<NotFoundPage />} />
-          </Route>
-        </Routes>
+        <TranscribeTasksProvider>
+          <Routes>
+            <Route element={<AppShell />}>
+              <Route path="/" element={<Navigate to="/words" replace />} />
+              <Route path="/words" element={<WordsPage />} />
+              <Route path="/words/study" element={<StudyPage />} />
+              <Route path="/words/stats" element={<StatsPage />} />
+              <Route path="/words/favorites" element={<FavoritesPage />} />
+              <Route path="/words/inbox" element={<InboxPage />} />
+              <Route path="/listening" element={<ListeningPage />} />
+              <Route path="/listening/player/:id" element={<PlayerPage />} />
+              <Route path="/listening/dictation/:id" element={<DictationPage />} />
+              <Route path="/listening/clips" element={<ClipsPage />} />
+              <Route path="/listening/download" element={<DownloadPage />} />
+              <Route path="/chat" element={<ChatPage />} />
+              <Route path="/settings" element={<SettingsPage />} />
+              <Route path="*" element={<NotFoundPage />} />
+            </Route>
+          </Routes>
+        </TranscribeTasksProvider>
       </PlayerProvider>
     </ThemeProvider>
   );

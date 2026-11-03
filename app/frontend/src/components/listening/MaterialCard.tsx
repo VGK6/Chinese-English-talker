@@ -5,6 +5,8 @@ import { formatTime } from "../../lib/transcript";
 
 interface MaterialCardProps {
   material: MaterialItem;
+  /** FIX-05b：手机端隐藏 PC 专属操作（转写/编辑/译文/导出/删除） */
+  isMobile?: boolean;
   dictation: { done: number; total: number } | null;
   transcribePercent: number | null;
   onListen: () => void;
@@ -19,6 +21,7 @@ interface MaterialCardProps {
 /** 素材卡（蓝图 §5.1） */
 export default function MaterialCard({
   material,
+  isMobile = false,
   dictation,
   transcribePercent,
   onListen,
@@ -78,48 +81,55 @@ export default function MaterialCard({
         >
           听写
         </button>
-        <button
-          type="button"
-          onClick={onTranscribe}
-          disabled={transcribed || transcribePercent !== null}
-          className="rounded-btn border border-border px-2.5 py-1 text-xs text-muted hover:bg-bg hover:text-text disabled:opacity-40"
-        >
-          {transcribePercent !== null ? "转写中" : "转写"}
-        </button>
-        <button
-          type="button"
-          onClick={onEdit}
-          className="rounded-btn border border-border px-2 py-1 text-xs text-muted hover:bg-bg hover:text-text"
-          aria-label="编辑"
-        >
-          <Pencil className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={onTranslate}
-          className="rounded-btn border border-border px-2 py-1 text-xs text-muted hover:bg-bg hover:text-text"
-          aria-label="生成译文"
-          title="生成译文（需配置 LLM）"
-        >
-          <Languages className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={onExport}
-          className="rounded-btn border border-border px-2 py-1 text-xs text-muted hover:bg-bg hover:text-text"
-          aria-label="导出素材包"
-        >
-          <Download className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={onDelete}
-          className="rounded-btn border border-danger/40 px-2 py-1 text-xs text-danger hover:bg-danger/10"
-          aria-label="删除素材"
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-        </button>
+        {!isMobile && (
+          <>
+            <button
+              type="button"
+              onClick={onTranscribe}
+              disabled={transcribed || transcribePercent !== null}
+              className="rounded-btn border border-border px-2.5 py-1 text-xs text-muted hover:bg-bg hover:text-text disabled:opacity-40"
+            >
+              {transcribePercent !== null ? "转写中" : "转写"}
+            </button>
+            <button
+              type="button"
+              onClick={onEdit}
+              className="rounded-btn border border-border px-2 py-1 text-xs text-muted hover:bg-bg hover:text-text"
+              aria-label="编辑"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={onTranslate}
+              className="rounded-btn border border-border px-2 py-1 text-xs text-muted hover:bg-bg hover:text-text"
+              aria-label="生成译文"
+              title="生成译文（需配置 LLM）"
+            >
+              <Languages className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={onExport}
+              className="rounded-btn border border-border px-2 py-1 text-xs text-muted hover:bg-bg hover:text-text"
+              aria-label="导出素材包"
+            >
+              <Download className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={onDelete}
+              className="rounded-btn border border-danger/40 px-2 py-1 text-xs text-danger hover:bg-danger/10"
+              aria-label="删除素材"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          </>
+        )}
       </div>
+      {isMobile && (
+        <p className="mt-2 text-[11px] text-muted">手机端：转写/编辑/译文/删除请到 PC 端操作</p>
+      )}
       <div className="mt-2 flex items-center gap-1 text-[11px] text-muted">
         <BookOpenCheck className="h-3 w-3" />
         {material.tags.length > 0 ? material.tags.join("、") : "无标签"}

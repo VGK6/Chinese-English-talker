@@ -184,10 +184,13 @@ export default function DictationPage() {
     return (
       <section className="flex flex-col gap-4">
         <header className="flex items-center gap-2">
-          <Link to={`/listening/player/${id}`} aria-label="返回精听" className="rounded-btn p-1.5 text-muted hover:bg-bg hover:text-text">
+          <Link to="/listening" aria-label="返回素材库" className="rounded-btn p-1.5 text-muted hover:bg-bg hover:text-text">
             <ArrowLeft className="h-5 w-5" />
           </Link>
           <h1 className="truncate text-lg font-semibold">听写完成 · {material.title}</h1>
+          <Link to={`/listening/player/${material.id}`} className="ml-auto shrink-0 rounded-btn border border-border px-2.5 py-1 text-xs text-muted hover:bg-bg hover:text-text">
+            精听
+          </Link>
         </header>
         <div className="rounded-card border border-border bg-surface p-5 text-center">
           <div className="text-4xl font-semibold text-primary">{stats.accuracy}</div>
@@ -229,12 +232,17 @@ export default function DictationPage() {
     <section className="flex flex-col gap-3">
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
-          <Link to={`/listening/player/${id}`} aria-label="返回精听" className="rounded-btn p-1.5 text-muted hover:bg-bg hover:text-text">
+          <Link to="/listening" aria-label="返回素材库" className="rounded-btn p-1.5 text-muted hover:bg-bg hover:text-text">
             <ArrowLeft className="h-5 w-5" />
           </Link>
           <h1 className="truncate text-base font-semibold md:text-lg">听写模式 · {material.title}</h1>
         </div>
-        <div className="text-xs text-muted">第 {index + 1}/{lines.length} 句</div>
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-muted">第 {index + 1}/{lines.length} 句</span>
+          <Link to={`/listening/player/${material.id}`} className="shrink-0 rounded-btn border border-border px-2.5 py-1 text-xs text-muted hover:bg-bg hover:text-text">
+            精听
+          </Link>
+        </div>
       </header>
       <div className="h-1 rounded-full bg-border">
         <div className="h-full rounded-full bg-primary" style={{ width: `${Math.round(((index + 1) / lines.length) * 100)}%` }} />

@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, ClipboardCopy, Languages, ListMusic, Scissors, Zap } from "lucide-react";
 import type { Transcript } from "@contracts";
 import { api, type MaterialItem } from "../lib/listening-api";
+import { useTranscribeTasks } from "../lib/transcribe-store";
 import { usePlayer } from "../hooks/usePlayer";
 import AudioPlayerPanel from "../components/listening/AudioPlayerPanel";
 import TranscriptView from "../components/listening/TranscriptView";
@@ -14,6 +15,7 @@ export default function PlayerPage() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
   const player = usePlayer();
+  const { tasks, start: startTask } = useTranscribeTasks();
   const [material, setMaterial] = useState<MaterialItem | null>(null);
   const [transcript, setTranscript] = useState<Transcript | null>(null);
   const [loading, setLoading] = useState(true);
@@ -21,8 +23,6 @@ export default function PlayerPage() {
   const [showTranslation, setShowTranslation] = useState(true);
   const [wordOpen, setWordOpen] = useState<string | null>(null);
   const [selection, setSelection] = useState<{ text: string; startMs: number; endMs: number } | null>(null);
-  const [transcribing, setTranscribing] = useState(false);
-  const [taskId, setTaskId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -57,48 +57,44 @@ export default function PlayerPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [material?.id, transcript?.lines.length]);
 
-  // 转写任务轮询
-  useEffect(() => {
-    if (!taskId) return;
-    const timer = window.setInterval(() => {
-      void (async () => {
-        try {
-          const task = await api.transcribeTask(taskId);
-          if (task.status === "done" || task.status === "error" || task.status === "cancelled") {
-            setTaskId(null);
-            setTranscribing(false);
-            if (task.status === "done") {
-              toast("转写完成");
-              await load();
-            } else if (task.status === "error") {
-              toast(`转写失败：${task.error}`);
-            }
-          } else {
-            toast_tick(task.progress);
-          }
-        } catch {
-          setTaskId(null);
-          setTranscribing(false);
-        }
-      })();
-    }, 900);
-    return () => window.clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [taskId, load]);
+  // FIX-04：全局转写任务状态（切页/刷新后仍可见；完成后自动加载字幕）
+  const task = material ? tasks[material.id] : undefined;
+  const transcribing = task?.status === "running";
+  const transcribePercent = transcribing ? task?.progress ?? 0 : 0;
 
-  function toast_tick(progress: number) {
-    if (progress > 0 && progress < 1) {
-      // 进度通过卡片状态展示；这里仅防止重复提示
+  useEffect(() => {
+    if (!task || task.status === "running") return;
+    if (task.status === "done") {
+      toast("转写完成");
+      void load();
+    } else if (task.status === "error") {
+      toast(`转写失败：${task.error ?? "未知错误"}`);
     }
-  }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task?.status, task?.materialId]);
 
   const startTranscribe = async () => {
     if (!material || transcribing) return;
     try {
-      const { taskId: task } = await api.startTranscribe(material.id);
-      setTaskId(task);
-      setTranscribing(true);
-      toast("转写中，请稍候…");
+      await startTask(material.id);
+      toast("转写中，请稍候…（可切换到其他页面，进度保留）");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const addClipFromLine = async (index: number) => {
+    if (!material || !transcript) return;
+    const line = transcript.lines[index];
+    if (!line) return;
+    try {
+      await api.cutMaterial({
+        material_id: material.id,
+        start_ms: line.start_ms,
+        end_ms: line.end_ms,
+        name: line.text.slice(0, 40),
+      });
+      toast("已加入片段库");
     } catch (err) {
       toast(err instanceof Error ? err.message : String(err));
     }
@@ -219,7 +215,7 @@ export default function PlayerPage() {
             disabled={transcribing}
             className="flex items-center gap-1 rounded-btn bg-primary px-3 py-1.5 text-sm text-primary-fg disabled:opacity-50"
           >
-            <Zap className="h-4 w-4" /> {transcribing ? "转写中…" : "开始转写"}
+            <Zap className="h-4 w-4" /> {transcribing ? `转写中 ${Math.round(transcribePercent * 100)}%` : "开始转写"}
           </button>
           <p className="text-xs text-muted">转写使用本地 faster-whisper（CPU 兜底约 12 秒/分钟音频）</p>
         </div>
@@ -251,6 +247,7 @@ export default function PlayerPage() {
               showTranslation={showTranslation}
               onWordClick={(word) => setWordOpen(word)}
               onSelectionChange={setSelection}
+              onAddClip={(index) => void addClipFromLine(index)}
             />
           </div>
         </div>

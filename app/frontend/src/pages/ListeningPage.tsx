@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useLiveQuery } from "dexie-react-hooks";
 import { CloudDownload, FolderOpen, Headphones, LibraryBig, Plus, Scissors, Search, Upload, Zap } from "lucide-react";
 import type { MaterialItem } from "../lib/listening-api";
 import { api, SOURCE_LABELS, SOURCE_ORDER } from "../lib/listening-api";
 import { db } from "../lib/db";
+import { useTranscribeTasks } from "../lib/transcribe-store";
 import { useIsMobile } from "../hooks/useIsMobile";
 import MaterialCard from "../components/listening/MaterialCard";
 import ImportAudioDialog from "../components/listening/ImportAudioDialog";
@@ -14,12 +15,6 @@ import ConfirmDialog from "../components/ConfirmDialog";
 import { toast } from "../components/Toast";
 
 type SortKey = "created" | "title" | "duration";
-
-interface TranscribeState {
-  taskId: string;
-  percent: number;
-  status: string;
-}
 
 /** 听力素材库（蓝图 §5.1） */
 export default function ListeningPage() {
@@ -33,7 +28,7 @@ export default function ListeningPage() {
   const [importAudioOpen, setImportAudioOpen] = useState(false);
   const [importPackageOpen, setImportPackageOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [tasks, setTasks] = useState<Record<string, TranscribeState>>({});
+  const { tasks, version, start } = useTranscribeTasks();
   const [editTarget, setEditTarget] = useState<MaterialItem | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [editSource, setEditSource] = useState("other");
@@ -56,61 +51,21 @@ export default function ListeningPage() {
     void refresh();
   }, [refresh]);
 
-  // 转写进度轮询（运行中任务）
+  // FIX-04：全局任务完成/失败后自动刷新素材列表（切页/刷新后进度仍可见）
   useEffect(() => {
-    const running = Object.entries(tasks).filter(([, state]) => state.status === "running");
-    if (running.length === 0) return;
-    const timer = window.setInterval(() => {
-      void (async () => {
-        let finished = false;
-        for (const [materialId, state] of running) {
-          try {
-            const task = await api.transcribeTask(state.taskId);
-            setTasks((prev) => ({
-              ...prev,
-              [materialId]: { taskId: state.taskId, percent: task.progress, status: task.status },
-            }));
-            if (task.status === "done") {
-              finished = true;
-              toast("转写完成");
-            } else if (task.status === "error") {
-              finished = true;
-              toast(`转写失败：${task.error}`);
-            } else if (task.status === "cancelled") {
-              finished = true;
-            }
-          } catch {
-            finished = true;
-          }
-        }
-        if (finished) {
-          await refresh();
-          setTasks((prev) => {
-            const next = { ...prev };
-            for (const [id, state] of Object.entries(next)) {
-              if (state.status !== "running") delete next[id];
-            }
-            return next;
-          });
-        }
-      })();
-    }, 800);
-    return () => window.clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tasks, refresh]);
+    if (version > 0) void refresh();
+  }, [version, refresh]);
 
   const startTranscribe = useCallback(
     async (materialId: string) => {
-      if (tasks[materialId]?.status === "running") return;
       try {
-        const { taskId } = await api.startTranscribe(materialId);
-        setTasks((prev) => ({ ...prev, [materialId]: { taskId, percent: 0, status: "running" } }));
+        await start(materialId);
         toast("已开始转写");
       } catch (err) {
         toast(err instanceof Error ? err.message : String(err));
       }
     },
-    [tasks]
+    [start]
   );
 
   const batchTranscribe = useCallback(async () => {
@@ -324,8 +279,9 @@ export default function ListeningPage() {
             <MaterialCard
               key={material.id}
               material={material}
+              isMobile={isMobile}
               dictation={dictationOf(material.id)}
-              transcribePercent={tasks[material.id] ? tasks[material.id].percent : null}
+              transcribePercent={tasks[material.id]?.status === "running" ? tasks[material.id].progress : null}
               onListen={() => {
                 if (!material.transcript_path) {
                   toast("未转写，请先转写（PC 端）");

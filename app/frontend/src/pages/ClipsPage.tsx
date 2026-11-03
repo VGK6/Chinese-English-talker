@@ -105,8 +105,19 @@ export default function ClipsPage() {
       {loading ? (
         <div className="rounded-card border border-border bg-surface p-8 text-center text-sm text-muted">加载片段…</div>
       ) : clips.length === 0 ? (
-        <div className="flex min-h-[35vh] flex-col items-center justify-center gap-2 rounded-card border border-dashed border-border p-8 text-center">
-          <p className="text-sm text-muted">暂无片段：在精听页拖选句子 →【保存片段】</p>
+        <div className="flex min-h-[35vh] flex-col items-center justify-center gap-3 rounded-card border border-dashed border-border p-8 text-center">
+          <p className="text-sm text-muted">暂无片段：在精听页拖选句子 →【保存片段】，或点每句行尾的「＋ 片段」</p>
+          <button
+            type="button"
+            onClick={() => {
+              const first = materials.find((m) => m.transcript_path);
+              if (first) navigate(`/listening/player/${first.id}`);
+              else navigate("/listening");
+            }}
+            className="rounded-btn bg-primary px-3 py-1.5 text-sm text-primary-fg hover:opacity-90"
+          >
+            去精听添加
+          </button>
         </div>
       ) : view === "cards" ? (
         <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">

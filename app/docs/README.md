@@ -62,6 +62,19 @@ python -m venv .venv
 
 访问：<http://127.0.0.1:5173>（接口：<http://127.0.0.1:8000/api/health>）
 
+## 4.1 手机访问（FIX-05a / 蓝图 v2.3 §5.6）
+
+S2 起支持手机浏览器（同一 Wi-Fi/热点）访问：
+
+1. 手机与电脑连接**同一个 Wi-Fi 或热点**；
+2. 运行 `app\scripts\dev.bat`，启动输出中会列出**手机访问候选地址**（含网卡名），形如：
+   `[dev]   http://192.168.1.23:5173   (adapter: WLAN)`；
+   优先选择 **WLAN / 热点** 网卡的地址（虚拟网卡如 VMware/VPN 通常不可用）；
+3. Windows 防火墙首次可能弹窗询问是否允许 Node.js 访问网络 → **允许**（入站 5173）；若未弹窗，可手动在「Windows Defender 防火墙 → 允许应用通过防火墙」中放行 Node.js，或管理员执行：
+   `netsh advfirewall firewall add rule name="CET Talker 5173" dir=in action=allow protocol=TCP localport=5173`；
+4. 手机浏览器打开 `http://<电脑局域网IP>:5173` 即可使用网页版听力（素材包导入/精听/听写）；`/api` 由前端开发服务器代理，手机无需直连 8000；
+5. 说明：局域网 http 页面**无法安装 PWA**（安全上下文限制），真机安装体验在 F06（Capacitor 安卓包）提供；转写/编辑/译文/导出等 PC 专属操作在手机端隐藏或提示。
+
 ## 5. 功能入口（当前阶段）
 
 | 模块 | 路径 | 说明 |

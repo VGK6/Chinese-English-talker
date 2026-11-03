@@ -17,6 +17,8 @@ router = APIRouter()
 
 _tasks: dict[str, dict] = {}
 _cancels: dict[str, threading.Event] = {}
+# FIX-04：同素材运行中的任务复用（并发保护，避免重复线程竞写 transcript）
+_active_by_material: dict[str, str] = {}
 _lock = threading.Lock()
 
 
@@ -39,18 +41,25 @@ def start_transcribe(body: TranscribeBody):
     if not audio.exists():
         raise HTTPException(status_code=404, detail="音频文件缺失")
 
-    task_id = uuid.uuid4().hex[:12]
-    state = {
-        "taskId": task_id,
-        "status": "running",
-        "progress": 0.0,
-        "error": "",
-        "material_id": body.material_id,
-    }
-    cancel = threading.Event()
     with _lock:
+        active_id = _active_by_material.get(body.material_id)
+        if active_id is not None:
+            active = _tasks.get(active_id)
+            if active is not None and active["status"] == "running":
+                return {"taskId": active_id, "reused": True}
+
+        task_id = uuid.uuid4().hex[:12]
+        state = {
+            "taskId": task_id,
+            "status": "running",
+            "progress": 0.0,
+            "error": "",
+            "material_id": body.material_id,
+        }
+        cancel = threading.Event()
         _tasks[task_id] = state
         _cancels[task_id] = cancel
+        _active_by_material[body.material_id] = task_id
 
     def _progress(value: float) -> None:
         state["progress"] = round(float(value), 4)
@@ -75,6 +84,8 @@ def start_transcribe(body: TranscribeBody):
         finally:
             with _lock:
                 _cancels.pop(task_id, None)
+                if _active_by_material.get(body.material_id) == task_id:
+                    _active_by_material.pop(body.material_id, None)
 
     threading.Thread(target=_worker, daemon=True).start()
     return {"taskId": task_id}
