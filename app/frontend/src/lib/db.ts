@@ -20,6 +20,14 @@ export interface SnapshotRow {
   createdAt: string;
 }
 
+/** 听写进度（S2：每素材已完成句数与总句数，本机 IndexedDB） */
+export interface DictationProgressRow {
+  materialId: string;
+  doneLines: number[];
+  totalLines: number;
+  updatedAt: string;
+}
+
 export type ReviewLogRow = ReviewLog & { id?: number };
 
 export class AppDB extends Dexie {
@@ -30,6 +38,7 @@ export class AppDB extends Dexie {
   inbox!: Table<InboxRow, string>;
   settings!: Table<SettingsRow, string>;
   snapshots!: Table<SnapshotRow, string>;
+  dictationProgress!: Table<DictationProgressRow, string>;
 
   constructor() {
     super("cet-talker");
@@ -41,6 +50,16 @@ export class AppDB extends Dexie {
       inbox: "word",
       settings: "key",
       snapshots: "id",
+    });
+    this.version(2).stores({
+      words: "word",
+      cards: "cardKey, deck, due, state",
+      reviewLogs: "++id, cardKey, reviewedAt",
+      decks: "id",
+      inbox: "word",
+      settings: "key",
+      snapshots: "id",
+      dictationProgress: "materialId",
     });
   }
 }

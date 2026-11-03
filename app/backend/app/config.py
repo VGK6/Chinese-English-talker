@@ -37,9 +37,34 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "local": {"base_url": "http://127.0.0.1:8080/v1", "model_dir": "", "model": ""},
     },
     "tts": {"engine": "edge-tts", "voice": "", "rate": 1.0},
-    "asr": {"engine": "faster-whisper", "model": "small", "device": "auto"},
-    "listen": {"library_root": "library", "default_speed": 1.0, "show_translation": True},
-    "search": {"providers": []},
+    # S2：ASR（faster-whisper）——模型目录引用用户既有资源（不复制入库）
+    "asr": {
+        "engine": "faster-whisper",
+        "models": {
+            "small": r"D:\lm_mutiple_sessitive\asr\faster-whisper-small",
+            "medium": r"D:\lm_mutiple_sessitive\asr\faster-whisper-medium",
+        },
+        "default_model": "small",
+        # auto：检测到 GPU 且可用则用 GPU，否则 CPU 兜底（可强制 cpu / cuda）
+        "device": "auto",
+        "compute_type": "auto",
+        "language": "en",
+        "vad_filter": True,
+    },
+    "listen": {
+        "library_root": "library",  # 相对 backend 目录
+        "download_dir": "downloads",
+        "default_speed": 1.0,
+        "show_translation": True,
+    },
+    "search": {
+        "providers": ["cet", "internet_archive", "duckduckgo"],
+        "proxy": "",
+        "max_results": 20,
+        "searxng": {"base_url": ""},
+    },
+    # 空 = 使用 imageio-ffmpeg 自带二进制（venv 内，无 out-resources 依赖）
+    "ffmpeg": {"path": ""},
 }
 
 
@@ -71,3 +96,20 @@ def load_config() -> dict[str, Any]:
 
 def save_config(cfg: dict[str, Any]) -> None:
     CONFIG_PATH.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def resolve_path(value: str | Path, base: Path = BACKEND_DIR) -> Path:
+    """相对路径基于 backend 目录解析；绝对路径原样返回。"""
+    p = Path(value)
+    return p if p.is_absolute() else base / p
+
+
+def library_root(cfg: dict[str, Any]) -> Path:
+    """素材库根目录（默认 backend/library）。"""
+    return resolve_path((cfg.get("listen", {}) or {}).get("library_root", "library"))
+
+
+def download_dir(cfg: dict[str, Any]) -> Path:
+    """下载保存目录（默认 backend/library/downloads）。"""
+    name = (cfg.get("listen", {}) or {}).get("download_dir", "downloads")
+    return library_root(cfg) / name

@@ -22,13 +22,16 @@ const TAG_LABELS: Record<string, string> = {
 interface WordCardDrawerProps {
   open: boolean;
   cardKey: string | null;
+  /** S2：听力点词等无卡场景，直接按单词展示 */
+  word?: string | null;
   onClose: () => void;
   onChanged?: () => void;
 }
 
-/** 词卡详情：PC 右侧抽屉 420px / 手机全屏弹层（蓝图 §4.3） */
-export default function WordCardDrawer({ open, cardKey, onClose, onChanged }: WordCardDrawerProps) {
+/** 词卡详情：PC 右侧抽屉 420px / 手机全屏弹层（蓝图 §4.3；S2 支持无卡 word 模式） */
+export default function WordCardDrawer({ open, cardKey, word, onClose, onChanged }: WordCardDrawerProps) {
   const [card, setCard] = useState<Card | null>(null);
+  const [displayWord, setDisplayWord] = useState("");
   const [record, setRecord] = useState<WordRecord | null>(null);
   const [decks, setDecks] = useState<Deck[]>([]);
   const [stats, setStats] = useState({ total: 0, correct: 0 });
@@ -36,21 +39,26 @@ export default function WordCardDrawer({ open, cardKey, onClose, onChanged }: Wo
   const [inboxed, setInboxed] = useState(false);
 
   useEffect(() => {
-    if (!open || !cardKey) return;
+    if (!open || (!cardKey && !word)) return;
     let alive = true;
     void (async () => {
-      const current = await db.cards.get(cardKey);
-      if (!alive || !current) return;
-      const rec = await findWordRecord(current.word);
+      const current = cardKey ? await db.cards.get(cardKey) : undefined;
+      const targetWord = current?.word ?? word ?? "";
+      if (!alive || !targetWord) return;
+      const rec = await findWordRecord(targetWord);
       const allDecks = await db.decks.toArray();
-      const logs = await db.reviewLogs.where("cardKey").equals(cardKey).toArray();
-      const member: Record<string, boolean> = {};
-      for (const d of allDecks) {
-        member[d.id] = d.words.some((w) => w.toLowerCase() === current.word.toLowerCase());
+      let logs: { rating: string }[] = [];
+      if (current) {
+        logs = await db.reviewLogs.where("cardKey").equals(current.cardKey).toArray();
       }
-      const inboxRow = await db.inbox.get(current.word);
+      const member: Record<string, boolean> = {};
+      for (const deck of allDecks) {
+        member[deck.id] = deck.words.some((w) => w.toLowerCase() === targetWord.toLowerCase());
+      }
+      const inboxRow = await db.inbox.get(targetWord);
       if (!alive) return;
-      setCard(current);
+      setCard(current ?? null);
+      setDisplayWord(targetWord);
       setRecord(rec);
       setDecks(allDecks);
       setStats({
@@ -63,7 +71,7 @@ export default function WordCardDrawer({ open, cardKey, onClose, onChanged }: Wo
     return () => {
       alive = false;
     };
-  }, [open, cardKey]);
+  }, [open, cardKey, word]);
 
   useEffect(() => {
     if (!open) return;
@@ -74,13 +82,14 @@ export default function WordCardDrawer({ open, cardKey, onClose, onChanged }: Wo
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
-  if (!open || !card) return null;
+  if (!open || (!displayWord && !card)) return null;
 
   const customDecks = decks.filter((d) => d.type === "custom");
   const tags = record?.tags ?? [];
   const tagChips = tags.filter((t) => TAG_LABELS[t] || t).map((t) => TAG_LABELS[t] ?? t);
 
   const toggleFavorite = async () => {
+    if (!card) return;
     const next = !card.favorite;
     await db.cards.update(card.cardKey, { favorite: next });
     setCard({ ...card, favorite: next });
@@ -90,7 +99,7 @@ export default function WordCardDrawer({ open, cardKey, onClose, onChanged }: Wo
 
   const addToDeck = async (deckId: string) => {
     try {
-      await addWordsToDeck(deckId, [card.word]);
+      await addWordsToDeck(deckId, [displayWord]);
       const deckName = decks.find((d) => d.id === deckId)?.name ?? "";
       setMembership((prev) => ({ ...prev, [deckId]: true }));
       toast(`已加入《${deckName}》`);
@@ -102,13 +111,13 @@ export default function WordCardDrawer({ open, cardKey, onClose, onChanged }: Wo
 
   const addToInbox = async () => {
     if (inboxed) return;
-    await db.inbox.put({ word: card.word, source: "词卡详情", createdAt: new Date().toISOString() });
+    await db.inbox.put({ word: displayWord, source: card ? "词卡详情" : "听力生词", createdAt: new Date().toISOString() });
     setInboxed(true);
     toast("已加入生词本");
   };
 
   const play = () => {
-    if (!speak(card.word)) toast("当前环境不支持发音");
+    if (!speak(displayWord)) toast("当前环境不支持发音");
   };
 
   return (
@@ -123,7 +132,7 @@ export default function WordCardDrawer({ open, cardKey, onClose, onChanged }: Wo
         </div>
         <div className="flex-1 overflow-y-auto p-5">
           <div className="text-center">
-            <div className="text-3xl font-semibold tracking-wide">{card.word}</div>
+            <div className="text-3xl font-semibold tracking-wide">{displayWord}</div>
             <button
               type="button"
               onClick={play}
@@ -153,13 +162,19 @@ export default function WordCardDrawer({ open, cardKey, onClose, onChanged }: Wo
               <div className="text-xs text-muted">词频：{record.freq > 0 ? record.freq : "—"}</div>
             </div>
           ) : (
-            <p className="mt-4 text-sm text-muted">暂无词典数据（仍可收藏、发音、加入词书）</p>
+            <p className="mt-4 text-sm text-muted">暂无词典数据（仍可发音、加入词书/生词本）</p>
           )}
 
           <div className="mt-4 space-y-1.5 rounded-btn bg-bg p-3 text-xs text-muted">
-            <div>复习：已答 {stats.total} 次 · 正确 {stats.correct} 次</div>
-            <div>下次复习：{formatDue(card.due)}</div>
-            <div>收藏：{card.favorite ? "♥ 已收藏" : "未收藏"}</div>
+            {card ? (
+              <>
+                <div>复习：已答 {stats.total} 次 · 正确 {stats.correct} 次</div>
+                <div>下次复习：{formatDue(card.due)}</div>
+                <div>收藏：{card.favorite ? "♥ 已收藏" : "未收藏"}</div>
+              </>
+            ) : (
+              <div>未加入词书：暂无复习记录与收藏（加入词书后可收藏/复习）</div>
+            )}
           </div>
 
           <div className="mt-4 rounded-btn border border-dashed border-border p-3 text-xs text-muted">
@@ -169,7 +184,7 @@ export default function WordCardDrawer({ open, cardKey, onClose, onChanged }: Wo
           <div className="mt-4 text-xs text-muted">
             加入词书：
             {customDecks.length === 0 ? (
-              <span className="text-muted">暂无自定义词书，可先在首页新建</span>
+              <span className="text-muted">暂无自定义词书，可先在单词页新建</span>
             ) : (
               <select
                 defaultValue=""
@@ -183,9 +198,9 @@ export default function WordCardDrawer({ open, cardKey, onClose, onChanged }: Wo
                 <option value="" disabled>
                   加入词书 ▾
                 </option>
-                {customDecks.map((d) => (
-                  <option key={d.id} value={d.id} disabled={Boolean(membership[d.id])}>
-                    {membership[d.id] ? `已在《${d.name}》` : d.name}
+                {customDecks.map((deck) => (
+                  <option key={deck.id} value={deck.id} disabled={Boolean(membership[deck.id])}>
+                    {membership[deck.id] ? `已在《${deck.name}》` : deck.name}
                   </option>
                 ))}
               </select>
@@ -204,11 +219,13 @@ export default function WordCardDrawer({ open, cardKey, onClose, onChanged }: Wo
           <button
             type="button"
             onClick={() => void toggleFavorite()}
-            className={`flex flex-1 items-center justify-center gap-1 rounded-btn border px-3 py-2 text-sm ${
-              card.favorite ? "border-danger/40 bg-danger/10 text-danger" : "border-border text-muted hover:bg-bg hover:text-text"
+            disabled={!card}
+            title={card ? (card.favorite ? "取消收藏" : "收藏") : "加入词书后可收藏"}
+            className={`flex flex-1 items-center justify-center gap-1 rounded-btn border px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50 ${
+              card?.favorite ? "border-danger/40 bg-danger/10 text-danger" : "border-border text-muted hover:bg-bg hover:text-text"
             }`}
           >
-            <Heart className={`h-4 w-4 ${card.favorite ? "fill-current" : ""}`} /> {card.favorite ? "已收藏" : "收藏"}
+            <Heart className={`h-4 w-4 ${card?.favorite ? "fill-current" : ""}`} /> {card?.favorite ? "已收藏" : "收藏"}
           </button>
           <button
             type="button"

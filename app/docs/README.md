@@ -1,21 +1,23 @@
-# Chinese-English Talker · S0 平台底座 使用说明
+# Chinese-English Talker · 使用说明（S2 · 听力模块）
 
-> 阶段：S0（F00 平台底座）· 版本 0.1.0 · 契约 V0.1.0
-> 本文件说明如何准备环境、启动/停止应用、自测验证与常见问题。完整阶段记录见 `WorkLog/Logs/S0/`。
+> 阶段：S0 底座 → S1 单词模块 → **S2 听力模块** · 应用版本 0.1.0 · 契约 V0.1.0
+> 本文件说明环境准备、启动/停止、功能入口、自测清单与常见问题。完整阶段记录见 `WorkLog/Logs/`。
 
 ## 1. 目录结构
 
 ```
 app/
-├─ frontend/                 # Vite + React18 + TS(strict) + Tailwind + React Router + PWA
-│  ├─ src/                   # 应用外壳（顶栏/侧栏/底栏/TabBar）、4 个占位页、api、hooks
-│  ├─ public/                # favicon 与 PWA 占位图标
+├─ frontend/                 # Vite + React18 + TS(strict) + Tailwind + Router + PWA + Dexie/ts-fsrs
+│  ├─ src/                   # lib（数据层/听力 API/播放器/判定）、components、pages、layout
+│  ├─ public/dicts/          # 词库静态包（5,746 词，PWA 预缓存）
 │  └─ vite.config.ts         # /api 代理 → 127.0.0.1:8000；PWA（dev 关/build 开）
-├─ backend/                  # FastAPI（S0 仅 /api/health）
-│  ├─ app/                   # main / config / logging / db
-│  └─ .venv/                 # Python 3.11.9 独立虚拟环境（不入库）
-├─ shared/contracts/         # 共享契约 V0.1.0：contract.md / types.ts / models.py / version.json
-├─ scripts/                  # dev.bat / stop.bat / gen-icons.py
+├─ backend/                  # FastAPI（S2：转写/对齐/切割/搜索/下载/素材/翻译）
+│  ├─ app/                   # main / config / logging / db / schema / services / routers
+│  ├─ library/               # 素材/片段/转写/下载（用户数据，不入 git）
+│  └─ .venv/                 # Python 3.11.9 venv（不入库；含 faster-whisper/imageio-ffmpeg）
+├─ shared/contracts/         # 共享契约 V0.1.0（contract/types/models/version）
+├─ shared/data/              # 词库源数据（Qwerty 词库）；ecdict/ 为用户下载数据（gitignore）
+├─ scripts/                  # dev/stop.bat、build-dicts.py、migrate-old-library.py、gen-icons.py
 └─ docs/                     # 本文件
 ```
 
@@ -24,72 +26,88 @@ app/
 | 项 | 要求 | 说明 |
 | --- | --- | --- |
 | Node.js | ≥18（本机 v24.18.0） | `node -v` 自查 |
-| Python | 3.11.x（本机 3.11.9，pyenv 默认 `python`） | 仅后端使用 |
-| 磁盘 | ≥1GB | venv + node_modules |
+| Python | 3.11.x（本机 3.11.9） | 后端 + 数据管线 |
+| ffmpeg | 无需单独安装 | 默认用 venv 内 `imageio-ffmpeg` 自带二进制（零 out-resources 依赖）；可在 `backend/config.json` 的 `ffmpeg.path` 指定 |
+| faster-whisper 模型 | small（必需）/ medium（可选） | 默认路径 `D:\lm_mutiple_sessitive\asr\faster-whisper-small`（`backend/config.json` → `asr.models` 可改） |
+| GPU（可选） | CUDA 12.8+ 运行时 + cuDNN 9 | 当前机器 CUDA 13.4.3 与 ctranslate2 4.8.5（CUDA 12 构建）不兼容 → 一期 CPU 兜底；装好 CUDA 12 运行时后 GPU 自动启用（设置项可强制 CPU） |
+| 磁盘 | ≥2GB | venv + 模型 + 素材 |
 
-## 3. 首次准备（仅在克隆后执行一次）
+## 3. 首次准备（仅一次）
 
 ```bat
+:: 前端依赖
 cd app\frontend
 npm install --ignore-scripts
-```
 
-> 说明：`--ignore-scripts` 用于规避某些受限环境下的安装脚本限制；esbuild 等原生依赖通过 npm 平台包提供，无需安装脚本。
-> 网络慢时可加 `--registry=https://registry.npmmirror.com`。
-
-```bat
+:: 后端依赖（Python 3.11 venv）
 cd app\backend
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
+
+:: 词库静态包（源数据在 shared/data/dicts）
+.\.venv\Scripts\python.exe ..\scripts\build-dicts.py
+
+:: （可选）一次性迁移旧素材（out-resources/English 的音频/片段/转写 → backend/library）
+.\.venv\Scripts\python.exe ..\scripts\migrate-old-library.py
 ```
+
+> 说明：`--ignore-scripts` 规避受限环境安装脚本；`imageio-ffmpeg` 在 venv 内自带 ffmpeg，**项目运行不依赖 `out-resources/`**（该目录可在交付后删除）。
 
 ## 4. 启动 / 停止
 
 | 操作 | 命令 | 说明 |
 | --- | --- | --- |
-| 一键启动 | `app\scripts\dev.bat` | 后台隐藏窗口启动后端(:8000) → 前端(:5173) → 自动打开浏览器；PID 写入 `app\scripts\pids\` |
-| 一键停止 | `app\scripts\stop.bat` | 按 PID 树 `taskkill /T` 结束，并对 8000/5173 端口做兜底清理；不留孤儿进程 |
+| 一键启动 | `app\scripts\dev.bat` | 后端 :8000 → 前端 :5173 → 打开浏览器；PID 写入 `app\scripts\pids\` |
+| 一键停止 | `app\scripts\stop.bat` | 按 PID 树结束 + 端口兜底清理 |
 
-访问：<http://127.0.0.1:5173>（健康检查：<http://127.0.0.1:8000/api/health>）
-端口被占用时 dev.bat 会提示，先运行 stop.bat 或关闭占用进程。
+访问：<http://127.0.0.1:5173>（接口：<http://127.0.0.1:8000/api/health>）
 
-## 5. 生成物与日志位置
+## 5. 功能入口（当前阶段）
 
-| 内容 | 位置 |
-| --- | --- |
-| SQLite 数据库 | `app/backend/data/app.db`（启动时自动创建，`PRAGMA user_version=1`，含 `meta` 表） |
-| 后端日志（轮转 1MB×3） | `app/backend/logs/app.log` |
-| uvicorn 输出 | `app/backend/logs/uvicorn.out.log` / `uvicorn.err.log` |
-| 前端 dev 输出 | `app/frontend/dev.out.log` / `dev.err.log` |
-| 后端配置 | `app/backend/config.json`（首次启动自动生成；默认值合并保护，勿入 git） |
-| 前端构建产物 | `app/frontend/dist/`（`npm run build`，含 `manifest.webmanifest` 与 SW） |
+| 模块 | 路径 | 说明 |
+| --- | --- | --- |
+| 单词（S1） | `/words` | 词书选择、闪卡学习/复习（FSRS）、统计、收藏夹、生词本、导入导出 |
+| 听力（S2） | `/listening` | 素材库：导入音频/素材包、搜索筛选、转写（异步进度）、精听/听写入口 |
+| 精听 | `/listening/player/:id` | 音文同步（词级高亮）、循环/倍速、点词弹词卡、拖选保存片段、快捷键（空格/←→/↑↓/Esc） |
+| 听写 | `/listening/dictation/:id` | 逐句听写、✓✗~+ 判定标色、计分、显示答案、进度记录（本机） |
+| 片段库 | `/listening/clips` | 片段卡片 + 简化思维导图（PC 端） |
+| 下载页 | `/listening/download` | 多源搜索（CET通/Internet Archive/DuckDuckGo）、下载队列（PC 端） |
+| 设置 | `/settings` | 外观 / 学习 / 数据（导入导出、清除学习数据） |
 
-## 6. 自测清单（对应 S0 验收标准）
+> 手机端（<768px 响应式）：单词、听力（素材库导入/精听/听写）、设置；下载/转写/片段库/导出提示"PC 端可用"。
 
-1. 双击 `app\scripts\dev.bat`，浏览器自动打开 `localhost:5173`，四个模块路由可切换；
-2. 顶栏状态点变绿（后端已连接）；`/api/health` 返回 JSON；
-3. 窗口缩窄 <768px：侧栏消失出现底部 TabBar（单词/听力/设置），对话入口隐藏；直接访问 `/chat` 显示"仅 PC 端可用"；
-4. 顶栏太阳/月亮按钮切换主题；设置页"外观"选择跟随系统/亮色/暗色；刷新后保持；
-5. `app/backend/data/app.db` 存在且 `user_version=1`；`app/backend/logs/app.log` 含启动日志；
-6. `cd app\frontend && npm run build` 成功，`dist/` 含 `manifest.webmanifest` 与 SW 文件；dev 模式不注册 SW；
-7. `app\scripts\stop.bat` 后无 uvicorn/node 残留进程（任务管理器确认）；
-8. `cd app\frontend && npm run typecheck` 通过；`cd app\backend && .\.venv\Scripts\python.exe -m compileall app` 通过；
-9. 契约三文件（contract.md / types.ts / models.py）字段一致（抽查 Transcript / Card / ReviewLog）。
+## 6. 自测清单
+
+1. `dev.bat` 启动 → 单词/听力页可切换；顶栏状态点绿；
+2. 听力素材库：导入音频（mp3）→ 时长正确；[转写] → 进度条 → 已转写 ✓；
+3. 精听：播放、词级高亮、单句/区间循环、0.5~1.5 倍速、点句跳转、快捷键、点词弹词卡并加入自定义词书、拖选保存片段；
+4. 听写：逐句播放、输入 → ✓✗~+ 判定、得分、显示答案（记 0 分）、进度记录；
+5. 片段库：卡片播放/删除、简化导图节点播放；
+6. 下载页：搜索 → 下载 → 进度 → 完成自动入素材库（网络源可达性依你的网络）；
+7. 素材包：素材卡 [导出] → zip；[导入素材包] 同 zip → 提示已存在跳过；
+8. 构建：`cd app\frontend && npm run typecheck && npx vitest run && npm run build`；
+   后端：`cd app\backend && .\.venv\Scripts\python.exe -m compileall -q app tests && .\.venv\Scripts\python.exe tests\test_s0_checks.py`（S2 另有 `tests/test_s2_*.py`）。
 
 ## 7. 常见问题
 
 | 现象 | 处理 |
 | --- | --- |
-| npm install 报 EPERM | 受限环境请使用工作区缓存：`npm install --ignore-scripts --cache .npm-cache`；或授权后在正常终端执行 |
-| 端口 8000/5173 被占用 | 运行 `stop.bat` 兜底清理，或手动关闭占用进程 |
-| 后端状态点红色 | 查看 `app/backend/logs/app.log` 与 `uvicorn.err.log`；确认 `backend/.venv` 已创建并装好依赖 |
-| 页面空白/接口 404 | 确认 dev.bat 完整跑完（两个服务都就绪）；前端 dev 下 `/api` 由 Vite 代理到 8000 |
-| PWA 安装按钮不出现 | dev 模式不注册 SW 属预期；需 `npm run build` 后用 `npm run preview` 或部署后验证 |
-| 修改前端端口后接口跨域 | 前端端口变更时，需同步修改 `app/backend/config.json` 的 `server.cors_origins`（T01-02） |
+| npm install 报 EPERM | 受限环境用 `--ignore-scripts --cache .npm-cache`；或正常终端执行 |
+| 端口 8000/5173 被占用 | `stop.bat` 兜底清理或关闭占用进程 |
+| 后端状态点红 | 查看 `app/backend/logs/app.log`；确认 venv 依赖已装 |
+| 转写报错/很慢 | 默认 CPU small（60s 音频约 12s）；确认 `config.json → asr.models` 路径存在；GPU 需 CUDA 12.8+cuDNN 9 |
+| 转写报 `cublas64_12.dll not found` | GPU 不可用（CUDA 版本不匹配）→ 自动回退 CPU；想用 GPU 请安装 CUDA 12 运行时 |
+| 精听无字幕 | 素材未转写：回素材库点 [转写]（PC 端） |
+| 修改前端端口后接口跨域 | 同步修改 `app/backend/config.json` 的 `server.cors_origins`（T01-02） |
+| 下载失败 | 该源网络不可达或链接失效：换数据源/稍后重试；失败会保留原始网页链接 |
 
-## 8. 契约与版本
+## 8. 数据与隐私
 
-- 契约版本：`app/shared/contracts/version.json`（V0.1.0）；
-- 后端版本：`app/backend/app/main.py` 的 `APP_VERSION`；
-- 前端版本：`app/frontend/package.json`；
-- 字段定义权威文件：`app/shared/contracts/contract.md`。
+- 学习数据（词卡/日志/队列/听写进度）存浏览器 IndexedDB（本机，离线可用）；导出/导入在 设置→数据；
+- 听力素材/片段/转写/下载存 `app/backend/library/`（不入 git；可随时删除）；
+- LLM/翻译需在 `backend/config.json` 配置（设置页对话分区由 S3 接入）；未配置时翻译接口返回明确错误。
+
+## 9. 契约与版本
+
+- 契约版本：`app/shared/contracts/version.json`（V0.1.0，未变）；
+- 字段权威：`app/shared/contracts/contract.md`（Transcript/Line/Word、WordRecord、Card、ReviewLog、Deck、MaterialManifest、Message）。

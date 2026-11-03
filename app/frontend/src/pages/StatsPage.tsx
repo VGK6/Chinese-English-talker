@@ -59,7 +59,7 @@ export default function StatsPage() {
 
       <section className="rounded-card border border-border bg-surface p-4">
         <h2 className="text-sm font-medium">近 {period} 天复习量</h2>
-        <svg viewBox={`0 0 ${600} 170`} className="mt-3 w-full" role="img" aria-label={`近 ${period} 天复习量柱状图`}>
+        <svg viewBox={`0 0 ${600} 170`} className="mt-3 w-full" role="img" aria-label={`近 ${period} 天复习量与正确率`}>
           {days.map((d, i) => {
             const barW = Math.max(2, 600 / period - (period > 14 ? 2 : 6));
             const x = i * (600 / period);
@@ -72,13 +72,40 @@ export default function StatsPage() {
               </g>
             );
           })}
+          {(() => {
+            const points = days
+              .map((d, i) => {
+                if (d.reviews === 0) return null;
+                const barW = Math.max(2, 600 / period - (period > 14 ? 2 : 6));
+                const x = i * (600 / period) + barW / 2;
+                const accuracy = d.correct / d.reviews;
+                return { x, y: 145 - accuracy * 120 };
+              })
+              .filter((p): p is { x: number; y: number } => Boolean(p));
+            if (points.length < 2) return null;
+            return (
+              <>
+                <polyline
+                  points={points.map((p) => `${p.x},${p.y}`).join(" ")}
+                  fill="none"
+                  stroke="rgb(var(--color-success))"
+                  strokeWidth={1.5}
+                />
+                {points.map((p, index) => (
+                  <circle key={index} cx={p.x} cy={p.y} r={2} fill="rgb(var(--color-success))" />
+                ))}
+              </>
+            );
+          })()}
           <line x1={0} y1={145} x2={600} y2={145} stroke="rgb(var(--color-border))" strokeWidth={1} />
         </svg>
         <div className="mt-1 flex justify-between text-[10px] text-muted">
           <span>{days[0]?.date}</span>
           <span>{days[days.length - 1]?.date}</span>
         </div>
-        <p className="mt-2 text-xs text-muted">实心部分为正确（good/easy）次数；口径见蓝图 §4.4。</p>
+        <p className="mt-2 text-xs text-muted">
+          实心柱=正确（good/easy）次数；绿色折线=当日正确率（good/easy ÷ 当日复习）；口径见蓝图 §4.4。
+        </p>
       </section>
 
       <section className="rounded-card border border-border bg-surface p-4">

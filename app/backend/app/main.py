@@ -1,6 +1,6 @@
-"""FastAPI 入口（S0 仅 /api/health，计划 T0.3/T0.5）。
+"""FastAPI 入口：S0 /api/health + S2 听力接口（计划 T0.3/T0.5、09-S2 §5）。
 
-后续阶段在此注册 /api/transcribe、/api/chat 等业务接口（蓝图 §十）。
+后续阶段在此注册对话/语音等业务接口（蓝图 §十）。
 """
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from . import config as app_config
 from .db import DB_PATH, init_db
 from .logging import setup_logging
+from .routers import align, clips, cut, download, materials, search, transcribe, translate
 
 APP_NAME = "Chinese-English Talker"
 APP_VERSION = "0.1.0"
@@ -45,6 +46,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+for _module in (transcribe, align, cut, clips, materials, search, download, translate):
+    app.include_router(_module.router, prefix="/api")
 
 
 @app.get("/api/health")

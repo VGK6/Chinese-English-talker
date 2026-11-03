@@ -1,0 +1,294 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { ArrowLeft, Bookmark, Lightbulb, Play, SkipForward } from "lucide-react";
+import type { Transcript } from "@contracts";
+import { api, type MaterialItem } from "../lib/listening-api";
+import { db } from "../lib/db";
+import { judgeSentence, type JudgeResult } from "../lib/dictation";
+import { usePlayer } from "../hooks/usePlayer";
+import DictationResult from "../components/listening/DictationResult";
+import WordCardDrawer from "../components/WordCardDrawer";
+import { toast } from "../components/Toast";
+
+/** 听写模式（蓝图 §5.3） */
+export default function DictationPage() {
+  const { id = "" } = useParams();
+  const navigate = useNavigate();
+  const player = usePlayer();
+  const [material, setMaterial] = useState<MaterialItem | null>(null);
+  const [transcript, setTranscript] = useState<Transcript | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [index, setIndex] = useState(0);
+  const [input, setInput] = useState("");
+  const [result, setResult] = useState<JudgeResult | null>(null);
+  const [answerShown, setAnswerShown] = useState(false);
+  const [results, setResults] = useState<Record<number, { score: number; wrong: string[] }>>({});
+  const [finished, setFinished] = useState(false);
+  const [wordOpen, setWordOpen] = useState<string | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const lines = transcript?.lines ?? [];
+  const current = lines[index] ?? null;
+
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      try {
+        const materials = await api.listMaterials();
+        const found = materials.find((m) => m.id === id) ?? null;
+        if (!alive) return;
+        setMaterial(found);
+        if (found && found.transcript_path) {
+          const t = await api.getTranscript(id);
+          if (!alive) return;
+          setTranscript(t);
+          const progress = await db.dictationProgress.get(id);
+          if (progress && t.lines.length > 0) {
+            const firstUndone = t.lines.findIndex((_, i) => !progress.doneLines.includes(i));
+            if (firstUndone === -1) setFinished(true);
+            else setIndex(firstUndone);
+          }
+        }
+      } catch (err) {
+        toast(err instanceof Error ? err.message : String(err));
+      } finally {
+        if (alive) setLoading(false);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [id]);
+
+  // 进入句子：尝试播放一遍并聚焦输入框
+  useEffect(() => {
+    if (!material || !current) return;
+    player.playSegment(current.start_ms, current.end_ms);
+    window.setTimeout(() => inputRef.current?.focus(), 60);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [index, material?.id, transcript?.lines.length]);
+
+  const playLine = useCallback(() => {
+    if (current) player.playSegment(current.start_ms, current.end_ms);
+  }, [current, player]);
+
+  const submit = () => {
+    if (!current) return;
+    const judged = judgeSentence(current.text, input);
+    setResult(judged);
+    setAnswerShown(false);
+    setResults((prev) => ({
+      ...prev,
+      [index]: {
+        score: judged.score,
+        wrong: judged.words
+          .filter((w) => w.kind !== "correct")
+          .map((w) => (w.kind === "missing" ? w.expected : w.actual)),
+      },
+    }));
+    inputRef.current?.blur();
+  };
+
+  const showAnswer = () => {
+    if (!current) return;
+    setAnswerShown(true);
+    setResult(null);
+    setResults((prev) => ({ ...prev, [index]: { score: 0, wrong: [] } }));
+  };
+
+  const markDone = async (lineIndex: number) => {
+    const row = (await db.dictationProgress.get(id)) ?? {
+      materialId: id,
+      doneLines: [] as number[],
+      totalLines: lines.length,
+      updatedAt: "",
+    };
+    const done = new Set(row.doneLines);
+    done.add(lineIndex);
+    await db.dictationProgress.put({
+      materialId: id,
+      doneLines: [...done].sort((a, b) => a - b),
+      totalLines: lines.length,
+      updatedAt: new Date().toISOString(),
+    });
+  };
+
+  const next = async () => {
+    if (!current) return;
+    await markDone(index);
+    setInput("");
+    setResult(null);
+    setAnswerShown(false);
+    const nextIndex = index + 1;
+    if (nextIndex >= lines.length) setFinished(true);
+    else setIndex(nextIndex);
+  };
+
+  const saveSentence = async () => {
+    if (!material || !current) return;
+    try {
+      await api.cutMaterial({
+        material_id: material.id,
+        start_ms: current.start_ms,
+        end_ms: current.end_ms,
+        name: current.text.slice(0, 40),
+      });
+      toast("已收藏为片段");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const restart = async () => {
+    await db.dictationProgress.delete(id);
+    setResults({});
+    setIndex(0);
+    setInput("");
+    setResult(null);
+    setAnswerShown(false);
+    setFinished(false);
+  };
+
+  const stats = (() => {
+    const entries = Object.values(results);
+    if (entries.length === 0) return { accuracy: 0, wrongTop: [] as { word: string; count: number }[] };
+    const totalScore = entries.reduce((sum, item) => sum + item.score, 0);
+    const accuracy = Math.round(totalScore / entries.length);
+    const counts = new Map<string, number>();
+    for (const entry of entries) {
+      for (const word of entry.wrong) {
+        if (!word) continue;
+        counts.set(word, (counts.get(word) ?? 0) + 1);
+      }
+    }
+    const wrongTop = [...counts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 12)
+      .map(([word, count]) => ({ word, count }));
+    return { accuracy, wrongTop };
+  })();
+
+  if (loading) {
+    return <div className="flex min-h-[40vh] items-center justify-center text-sm text-muted">加载素材…</div>;
+  }
+  if (!material || !transcript) {
+    return (
+      <div className="flex min-h-[40vh] flex-col items-center justify-center gap-2">
+        <p className="text-sm text-muted">该素材未转写，无法听写</p>
+        <Link to={`/listening/player/${id}`} className="rounded-btn bg-primary px-3 py-1.5 text-sm text-primary-fg">去精听页转写</Link>
+      </div>
+    );
+  }
+
+  if (finished) {
+    return (
+      <section className="flex flex-col gap-4">
+        <header className="flex items-center gap-2">
+          <Link to={`/listening/player/${id}`} aria-label="返回精听" className="rounded-btn p-1.5 text-muted hover:bg-bg hover:text-text">
+            <ArrowLeft className="h-5 w-5" />
+          </Link>
+          <h1 className="truncate text-lg font-semibold">听写完成 · {material.title}</h1>
+        </header>
+        <div className="rounded-card border border-border bg-surface p-5 text-center">
+          <div className="text-4xl font-semibold text-primary">{stats.accuracy}</div>
+          <div className="mt-1 text-xs text-muted">本次平均正确率（按已答句子计）</div>
+        </div>
+        <div className="rounded-card border border-border bg-surface p-4">
+          <h2 className="text-sm font-medium">错词 Top（点击加入词书）</h2>
+          {stats.wrongTop.length === 0 ? (
+            <p className="mt-2 text-xs text-muted">没有错词 🎉</p>
+          ) : (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {stats.wrongTop.map((item) => (
+                <button
+                  key={item.word}
+                  type="button"
+                  onClick={() => setWordOpen(item.word)}
+                  className="rounded-full border border-border px-2.5 py-1 text-xs text-muted hover:border-primary/50 hover:text-primary"
+                >
+                  {item.word} ×{item.count}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className="flex gap-2">
+          <button type="button" onClick={() => void restart()} className="rounded-btn border border-border px-4 py-2 text-sm text-muted hover:bg-bg hover:text-text">
+            重新开始
+          </button>
+          <button type="button" onClick={() => navigate("/listening")} className="rounded-btn bg-primary px-4 py-2 text-sm text-primary-fg">
+            返回素材库
+          </button>
+        </div>
+        <WordCardDrawer open={Boolean(wordOpen)} cardKey={null} word={wordOpen} onClose={() => setWordOpen(null)} />
+      </section>
+    );
+  }
+
+  return (
+    <section className="flex flex-col gap-3">
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <Link to={`/listening/player/${id}`} aria-label="返回精听" className="rounded-btn p-1.5 text-muted hover:bg-bg hover:text-text">
+            <ArrowLeft className="h-5 w-5" />
+          </Link>
+          <h1 className="truncate text-base font-semibold md:text-lg">听写模式 · {material.title}</h1>
+        </div>
+        <div className="text-xs text-muted">第 {index + 1}/{lines.length} 句</div>
+      </header>
+      <div className="h-1 rounded-full bg-border">
+        <div className="h-full rounded-full bg-primary" style={{ width: `${Math.round(((index + 1) / lines.length) * 100)}%` }} />
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" onClick={playLine} className="flex items-center gap-1 rounded-btn border border-border px-3 py-1.5 text-sm text-muted hover:bg-bg hover:text-text">
+          <Play className="h-4 w-4" /> 播放本句
+        </button>
+        <button type="button" onClick={playLine} className="rounded-btn border border-border px-3 py-1.5 text-sm text-muted hover:bg-bg hover:text-text">
+          再听一次
+        </button>
+        <button type="button" onClick={() => void saveSentence()} className="flex items-center gap-1 rounded-btn border border-border px-3 py-1.5 text-sm text-muted hover:bg-bg hover:text-text">
+          <Bookmark className="h-4 w-4" /> 收藏此句
+        </button>
+      </div>
+
+      <textarea
+        ref={inputRef}
+        value={input}
+        onChange={(e) => setInput(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            if (result || answerShown) void next();
+            else submit();
+          }
+        }}
+        rows={3}
+        placeholder="听写这句英文，回车提交（Shift+回车换行）"
+        className="w-full rounded-card border border-border bg-surface px-3 py-2 text-sm leading-relaxed focus:outline-none focus:ring-1 focus:ring-primary"
+      />
+
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={submit} disabled={!input.trim() || Boolean(result) || answerShown} className="rounded-btn bg-primary px-4 py-2 text-sm text-primary-fg disabled:opacity-50">
+          提交
+        </button>
+        <button type="button" onClick={showAnswer} disabled={answerShown} className="flex items-center gap-1 rounded-btn border border-border px-3 py-2 text-sm text-muted hover:bg-bg hover:text-text disabled:opacity-50">
+          <Lightbulb className="h-4 w-4" /> 显示答案
+        </button>
+        <button type="button" onClick={() => void next()} disabled={!result && !answerShown} className="flex items-center gap-1 rounded-btn border border-primary/40 bg-primary/10 px-3 py-2 text-sm text-primary disabled:opacity-50">
+          <SkipForward className="h-4 w-4" /> 下一句
+        </button>
+      </div>
+
+      {answerShown && current && (
+        <div className="rounded-btn border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+          <span className="text-xs text-amber-600">答案（本句记 0 分）：</span>
+          {current.text}
+        </div>
+      )}
+      {result && <DictationResult result={result} />}
+
+      <WordCardDrawer open={Boolean(wordOpen)} cardKey={null} word={wordOpen} onClose={() => setWordOpen(null)} />
+    </section>
+  );
+}

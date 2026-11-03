@@ -1,8 +1,9 @@
-"""SQLite：PRAGMA user_version 迁移框架（计划 T0.3）。
+"""SQLite：PRAGMA user_version 迁移框架（计划 T0.3；S2 迁移 #2）。
 
 - 迁移一旦发布只增不改，新迁移追加版本号；
 - 每次启动幂等执行未应用迁移；
-- 迁移 #1 建 meta 表（schema_version 元数据）。
+- 迁移 #1 建 meta 表（schema_version 元数据）；
+- 迁移 #2 建 materials/clips 表（S2 听力素材与片段库）。
 """
 from __future__ import annotations
 
@@ -11,7 +12,7 @@ import sqlite3
 from .config import DATA_DIR
 
 DB_PATH = DATA_DIR / "app.db"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def _migration_1_meta(conn: sqlite3.Connection) -> None:
@@ -28,8 +29,44 @@ def _migration_1_meta(conn: sqlite3.Connection) -> None:
     )
 
 
+def _migration_2_media(conn: sqlite3.Connection) -> None:
+    """迁移 #2：materials（素材）与 clips（片段库）。"""
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS materials ("
+        " id TEXT PRIMARY KEY,"
+        " title TEXT NOT NULL,"
+        " source_tag TEXT NOT NULL DEFAULT 'other',"
+        " tags TEXT NOT NULL DEFAULT '[]',"
+        " duration_ms INTEGER NOT NULL DEFAULT 0,"
+        " audio_path TEXT NOT NULL,"
+        " transcript_path TEXT,"
+        " translated INTEGER NOT NULL DEFAULT 0,"
+        " created_at TEXT NOT NULL,"
+        " updated_at TEXT NOT NULL"
+        ")"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS clips ("
+        " id TEXT PRIMARY KEY,"
+        " material_id TEXT,"
+        " name TEXT NOT NULL,"
+        " tags TEXT NOT NULL DEFAULT '[]',"
+        " color TEXT NOT NULL DEFAULT '#5B8DEF',"
+        " start_ms INTEGER NOT NULL DEFAULT 0,"
+        " end_ms INTEGER NOT NULL DEFAULT 0,"
+        " text_en TEXT NOT NULL DEFAULT '',"
+        " text_zh TEXT NOT NULL DEFAULT '',"
+        " audio_path TEXT NOT NULL,"
+        " created_at TEXT NOT NULL"
+        ")"
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_materials_created ON materials(created_at)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_clips_material ON clips(material_id)")
+
+
 MIGRATIONS: dict[int, "callable"] = {
     1: _migration_1_meta,
+    2: _migration_2_media,
 }
 
 
@@ -51,4 +88,3 @@ def init_db() -> None:
             (str(final_version),),
         )
         conn.commit()
-

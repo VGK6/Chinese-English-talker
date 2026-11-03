@@ -1,13 +1,18 @@
 import { useEffect, useState } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { ThemeProvider } from "./hooks/useTheme";
+import { PlayerProvider } from "./hooks/usePlayer";
 import AppShell from "./layout/AppShell";
 import { initDatabaseIfNeeded } from "./lib/dict";
 import ChatPage from "./pages/ChatPage";
+import ClipsPage from "./pages/ClipsPage";
+import DictationPage from "./pages/DictationPage";
+import DownloadPage from "./pages/DownloadPage";
 import FavoritesPage from "./pages/FavoritesPage";
 import InboxPage from "./pages/InboxPage";
 import ListeningPage from "./pages/ListeningPage";
 import NotFoundPage from "./pages/NotFoundPage";
+import PlayerPage from "./pages/PlayerPage";
 import SettingsPage from "./pages/SettingsPage";
 import StatsPage from "./pages/StatsPage";
 import StudyPage from "./pages/StudyPage";
@@ -62,20 +67,26 @@ export default function App() {
 
   return (
     <ThemeProvider>
-      <Routes>
-        <Route element={<AppShell />}>
-          <Route path="/" element={<Navigate to="/words" replace />} />
-          <Route path="/words" element={<WordsPage />} />
-          <Route path="/words/study" element={<StudyPage />} />
-          <Route path="/words/stats" element={<StatsPage />} />
-          <Route path="/words/favorites" element={<FavoritesPage />} />
-          <Route path="/words/inbox" element={<InboxPage />} />
-          <Route path="/listening" element={<ListeningPage />} />
-          <Route path="/chat" element={<ChatPage />} />
-          <Route path="/settings" element={<SettingsPage />} />
-          <Route path="*" element={<NotFoundPage />} />
-        </Route>
-      </Routes>
+      <PlayerProvider>
+        <Routes>
+          <Route element={<AppShell />}>
+            <Route path="/" element={<Navigate to="/words" replace />} />
+            <Route path="/words" element={<WordsPage />} />
+            <Route path="/words/study" element={<StudyPage />} />
+            <Route path="/words/stats" element={<StatsPage />} />
+            <Route path="/words/favorites" element={<FavoritesPage />} />
+            <Route path="/words/inbox" element={<InboxPage />} />
+            <Route path="/listening" element={<ListeningPage />} />
+            <Route path="/listening/player/:id" element={<PlayerPage />} />
+            <Route path="/listening/dictation/:id" element={<DictationPage />} />
+            <Route path="/listening/clips" element={<ClipsPage />} />
+            <Route path="/listening/download" element={<DownloadPage />} />
+            <Route path="/chat" element={<ChatPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Route>
+        </Routes>
+      </PlayerProvider>
     </ThemeProvider>
   );
 }

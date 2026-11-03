@@ -28,6 +28,9 @@ app/shared/data/ecdict/
 out-resources/ECDICT-1.0.28/
 out-resources/ecdict-sqlite-28/
 
+# S2 起：后端素材库/片段/转写/下载数据（用户数据，不入 git）
+app/backend/library/
+
 # 现有项目用户数据（音频/模型/会话，不入库）
 out-resources/English/library/
 out-resources/English/models/

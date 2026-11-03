@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useLiveQuery } from "dexie-react-hooks";
 import { Heart, SkipForward, Volume2, X } from "lucide-react";
 import type { Card, WordRecord } from "@contracts";
 import { db } from "../lib/db";
@@ -61,6 +62,8 @@ export default function StudyPage() {
 
   const current = queue && index < queue.items.length ? queue.items[index] : null;
   const card = current ? cards.get(current.cardKey) : undefined;
+  const decks = useLiveQuery(() => db.decks.toArray(), []);
+  const deckName = decks?.find((d) => d.id === card?.deck)?.name;
 
   // 当前词条内容按需加载（音标/释义/标签）
   useEffect(() => {
@@ -257,8 +260,11 @@ export default function StudyPage() {
           <div className="h-1.5 w-full rounded-full bg-border">
             <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${progress}%` }} />
           </div>
-          <div className="mt-1 text-xs text-muted">
-            复习 {Math.min(reviewDone, totals.review)}/{totals.review} · 新词 {Math.min(newDone, totals.new)}/{totals.new}
+          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
+            {deckName && <span className="rounded-full bg-primary/10 px-2 py-0.5 text-primary">{deckName}</span>}
+            <span>
+              复习 {Math.min(reviewDone, totals.review)}/{totals.review} · 新词 {Math.min(newDone, totals.new)}/{totals.new}
+            </span>
           </div>
         </div>
         <button
