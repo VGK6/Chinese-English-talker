@@ -2,6 +2,7 @@ import type { Card, Deck, ReviewLog } from "@contracts";
 import { CONTRACT_VERSION } from "@contracts";
 import { db, type ReviewLogRow, type SnapshotRow } from "./db";
 import { invalidateWordLookup } from "./dict";
+import { markLastExport } from "./data-guard";
 import { getLearningSettings, saveLearningSettings } from "./settings";
 import {
   EXPORT_FORMAT,
@@ -28,6 +29,7 @@ export async function buildExportFile(): Promise<ExportFile> {
   const cards = await db.cards.toArray();
   const logs = (await db.reviewLogs.toArray()).map(({ id, ...rest }) => rest as ReviewLog);
   const settings = await getLearningSettings();
+  markLastExport();
   return {
     format: EXPORT_FORMAT,
     version: CONTRACT_VERSION,

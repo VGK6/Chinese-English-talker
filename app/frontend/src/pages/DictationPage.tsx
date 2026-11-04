@@ -5,6 +5,7 @@ import type { Transcript } from "@contracts";
 import { api, type MaterialItem } from "../lib/listening-api";
 import { db } from "../lib/db";
 import { judgeSentence, type JudgeResult } from "../lib/dictation";
+import { markLastStudy } from "../lib/data-guard";
 import { usePlayer } from "../hooks/usePlayer";
 import DictationResult from "../components/listening/DictationResult";
 import WordCardDrawer from "../components/WordCardDrawer";
@@ -105,12 +106,14 @@ export default function DictationPage() {
     };
     const done = new Set(row.doneLines);
     done.add(lineIndex);
+    const now = new Date();
     await db.dictationProgress.put({
       materialId: id,
       doneLines: [...done].sort((a, b) => a - b),
       totalLines: lines.length,
-      updatedAt: new Date().toISOString(),
+      updatedAt: now.toISOString(),
     });
+    markLastStudy(now);
   };
 
   const next = async () => {

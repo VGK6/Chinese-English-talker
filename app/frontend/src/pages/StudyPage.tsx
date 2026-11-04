@@ -5,6 +5,7 @@ import { Heart, SkipForward, Volume2, X } from "lucide-react";
 import type { Card, WordRecord } from "@contracts";
 import { db } from "../lib/db";
 import { findWordRecord } from "../lib/dict";
+import { markLastStudy } from "../lib/data-guard";
 import { getStudyQueue, saveStudyQueue, type StudyQueue } from "../lib/settings";
 import { rateCard, valueToRating, type RatingValue } from "../lib/srs";
 import { speak } from "../lib/speaker";
@@ -118,6 +119,7 @@ export default function StudyPage() {
           reviewedAt: now.toISOString(),
           elapsedMs: Math.max(0, Math.round(now.getTime() - shownAtRef.current)),
         });
+        markLastStudy(now);
         const nextCards = new Map(cards);
         nextCards.set(next.cardKey, next);
         setCards(nextCards);

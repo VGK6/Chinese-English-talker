@@ -1,5 +1,6 @@
 import type { Card, Deck } from "@contracts";
 import { db } from "./db";
+import { markCleared } from "./data-guard";
 import { getWordLookup } from "./dict";
 import { genCustomDeckId } from "./ids";
 import { newCardRow } from "./srs";
@@ -94,6 +95,7 @@ export async function deleteDeck(deckId: string): Promise<void> {
       if (ids.length) await db.reviewLogs.bulkDelete(ids);
     }
   });
+  markCleared();
 }
 
 async function resetCardsAndLogs(keys: string[]): Promise<void> {
@@ -108,6 +110,7 @@ async function resetCardsAndLogs(keys: string[]): Promise<void> {
       if (ids.length) await db.reviewLogs.bulkDelete(ids);
     }
   });
+  markCleared();
 }
 
 /** 清除学习记录：重置该词书卡片与日志，词表与收藏保留（蓝图 §4.7） */
@@ -115,6 +118,7 @@ export async function clearDeckLearning(deckId: string): Promise<void> {
   const deck = await db.decks.get(deckId);
   if (!deck) return;
   await resetCardsAndLogs(deck.words.map((w) => cardKeyFor(w, deck.id)));
+  markCleared();
 }
 
 /** 清除全部学习数据：所有词书卡片/日志重置，词表与收藏保留（设置→数据） */
@@ -126,6 +130,7 @@ export async function clearAllLearning(): Promise<void> {
     await db.cards.clear();
     for (let i = 0; i < reset.length; i += 1000) await db.cards.bulkPut(reset.slice(i, i + 1000));
   });
+  markCleared();
 }
 
 /** 收藏切换（收藏为卡属性，不改进度，蓝图 §4.1） */

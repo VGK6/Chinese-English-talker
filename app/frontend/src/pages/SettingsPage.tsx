@@ -5,6 +5,13 @@ import { getLearningSettings, saveLearningSettings, type LearningSettings } from
 import { applyImport, downloadExport, buildExportFile, hasSnapshot, previewImport, restoreSnapshot } from "../lib/export-import";
 import type { ExportFile, MergePlan } from "../lib/merge";
 import { clearAllLearning } from "../lib/decks";
+import {
+  formatMarkerTime,
+  getMarkers,
+  getPersistStatus,
+  requestPersistentStorage,
+  type PersistStatus,
+} from "../lib/data-guard";
 import Modal from "../components/Modal";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { toast } from "../components/Toast";
@@ -30,6 +37,8 @@ export default function SettingsPage() {
   const [useFileSettings, setUseFileSettings] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [confirmRestore, setConfirmRestore] = useState(false);
+  const [persist, setPersist] = useState<PersistStatus | null>(null);
+  const [markers, setMarkers] = useState(getMarkers());
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -38,8 +47,17 @@ export default function SettingsPage() {
       setLearning(s);
       setNewTarget(String(s.dailyNewTarget));
       setReviewLimit(String(s.dailyReviewLimit));
+      setPersist(await getPersistStatus());
     })();
   }, []);
+
+  const persistLabel = persist === null ? "检测中…" : !persist.supported ? "不支持" : persist.persisted === true ? "是" : persist.persisted === false ? "否" : "未知";
+
+  const requestPersist = async () => {
+    const status = await requestPersistentStorage();
+    setPersist(status);
+    toast(status.persisted ? "已获得持久化存储（浏览器不会再因存储压力清理本站数据）" : "浏览器未授予持久化（不影响使用，建议定期导出备份）");
+  };
 
   const saveLearning = async () => {
     const n = Math.round(Number(newTarget));
@@ -65,6 +83,7 @@ export default function SettingsPage() {
   const doExport = async () => {
     const file = await buildExportFile();
     downloadExport(file);
+    setMarkers(getMarkers());
     toast("已导出 learning-export.json");
   };
 
@@ -75,7 +94,8 @@ export default function SettingsPage() {
       setImportData({ file: parsed, plan, fileName: file.name });
       setUseFileSettings(false);
     } catch (err) {
-      toast(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      toast(`${msg}；如曾导出 learning-export.json，请选择该文件恢复`);
     }
   };
 
@@ -88,7 +108,7 @@ export default function SettingsPage() {
       setImportOpen(false);
       setImportData(null);
     } catch (err) {
-      toast(`导入失败，已自动恢复：${err instanceof Error ? err.message : String(err)}`);
+      toast(`导入失败，已自动恢复：${err instanceof Error ? err.message : String(err)}；如曾导出 learning-export.json，可选择该文件恢复`);
     } finally {
       setImporting(false);
     }
@@ -165,6 +185,25 @@ export default function SettingsPage() {
         <p className="mt-1 text-xs text-muted">
           导出/导入为本地 JSON 文件（learning-export.json）；导入按日志重算卡片状态、词表并集去重；导入前自动快照，可一键恢复。
         </p>
+        <div className="mt-3 rounded-btn bg-bg p-3 text-xs leading-relaxed">
+          <div>
+            存储持久化：<span className="font-medium">{persistLabel}</span>
+            {persist?.supported && persist.persisted === false && (
+              <button
+                type="button"
+                onClick={() => void requestPersist()}
+                className="ml-2 rounded-btn border border-primary/40 px-2 py-0.5 text-[11px] text-primary hover:bg-primary/10"
+              >
+                重新申请
+              </button>
+            )}
+          </div>
+          <div>上次导出：{markers.lastExport ? formatMarkerTime(markers.lastExport) : "未导出"}</div>
+          <div>上次学习：{markers.lastStudy ? formatMarkerTime(markers.lastStudy) : "无记录"}</div>
+          <p className="mt-2 text-amber-600">
+            ⚠️ 学习数据仅存本机浏览器（IndexedDB）；清理浏览器「Cookie 及其他站点数据」、换浏览器或换访问地址都会丢失，请定期导出 learning-export.json 备份。
+          </p>
+        </div>
         <div className="mt-3 flex flex-wrap gap-2">
           <button
             type="button"

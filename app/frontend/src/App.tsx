@@ -5,6 +5,7 @@ import { PlayerProvider } from "./hooks/usePlayer";
 import { TranscribeTasksProvider } from "./lib/transcribe-store";
 import AppShell from "./layout/AppShell";
 import { initDatabaseIfNeeded } from "./lib/dict";
+import { requestPersistentStorage } from "./lib/data-guard";
 import ChatPage from "./pages/ChatPage";
 import ClipsPage from "./pages/ClipsPage";
 import DictationPage from "./pages/DictationPage";
@@ -26,6 +27,8 @@ export default function App() {
 
   useEffect(() => {
     let alive = true;
+    // S2.5b（T04b-01）：启动即请求持久化存储，不阻塞初始化；失败静默（设置页如实展示状态）
+    void requestPersistentStorage().catch(() => undefined);
     initDatabaseIfNeeded((step) => {
       if (alive) setInit((prev) => ({ ...prev, state: "loading", step }));
     })
