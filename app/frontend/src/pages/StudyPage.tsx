@@ -43,7 +43,7 @@ export default function StudyPage() {
   const [summary, setSummary] = useState({ reviewed: 0, wrong: 0 });
   const [revealed, setRevealed] = useState(false);
   const [input, setInput] = useState("");
-  const [feedback, setFeedback] = useState<null | { correct: boolean; expected: string; trans: string }>(null);
+  const [feedback, setFeedback] = useState<null | { correct: boolean; expected: string; trans: string; forgot?: boolean }>(null);
   const [card, setCard] = useState<Card | null>(null);
   const [record, setRecord] = useState<WordRecord | null>(null);
   const [voiceChecked, setVoiceChecked] = useState(false);
@@ -247,6 +247,22 @@ export default function StudyPage() {
     setFeedback(null);
     await advance(queue.items, stageDone);
   }, [queue, stageDone, advance]);
+
+  /** 忘记（阶段②/③）：不输入、直接记 0 分（计入权重、入错题本），显示正确答案+释义，点继续进入下一词 */
+  const forgetAnswer = useCallback(async () => {
+    if (!queue || !currentKey || !card || busyRef.current) return;
+    if (pos.stage !== 2 && pos.stage !== 3) return;
+    busyRef.current = true;
+    try {
+      const key = pos.stage === 2 ? "r2" : "r3";
+      const done = { ...stageDone, [currentKey]: { ...(stageDone[currentKey] ?? {}), [key]: 0 } };
+      const nextDone = await settleIfReady(currentKey, done);
+      await persist(queue.items, nextDone);
+      setFeedback({ correct: false, expected: card.word, trans: record?.trans ?? "", forgot: true });
+    } finally {
+      busyRef.current = false;
+    }
+  }, [queue, currentKey, card, pos.stage, stageDone, record, settleIfReady, persist]);
 
   const skipStage23 = useCallback(async () => {
     if (!queue || !currentKey || (pos.stage !== 2 && pos.stage !== 3)) return;
@@ -468,9 +484,17 @@ export default function StudyPage() {
                 placeholder="输入英文单词，回车提交"
                 className="w-full rounded-card border border-border bg-surface px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-primary"
               />
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={() => void submitAnswer()} disabled={!input.trim()} className="rounded-btn bg-primary px-4 py-2 text-sm text-primary-fg disabled:opacity-50">
                   提交
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void forgetAnswer()}
+                  title="不知道：直接记 0 分（进错题本）"
+                  className="flex items-center gap-1 rounded-btn border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger hover:bg-danger/20"
+                >
+                  <XCircle className="h-4 w-4" /> 忘记
                 </button>
                 <button type="button" onClick={() => void skipStage23()} className="flex items-center gap-1 rounded-btn border border-border px-3 py-2 text-sm text-muted hover:bg-bg hover:text-text">
                   <SkipForward className="h-4 w-4" /> 跳过
@@ -481,7 +505,7 @@ export default function StudyPage() {
             <div className={`rounded-card border p-4 text-sm ${feedback.correct ? "border-success/40 bg-success/10" : "border-danger/40 bg-danger/10"}`}>
               <div className="flex items-center gap-2 font-medium">
                 {feedback.correct ? <CheckCircle2 className="h-4 w-4 text-success" /> : <XCircle className="h-4 w-4 text-danger" />}
-                {feedback.correct ? "✓ 正确" : "✗ 错误"} · r₂={feedback.correct ? 4 : 0}
+                {feedback.correct ? "✓ 正确" : feedback.forgot ? "已记 0 分（忘记）" : "✗ 错误"} · r₂={feedback.correct ? 4 : 0}
               </div>
               <div className="mt-1 text-xs text-muted">
                 应为：<span className="font-medium text-text">{feedback.expected}</span>
@@ -523,9 +547,17 @@ export default function StudyPage() {
                 placeholder="输入英文单词，回车提交"
                 className="w-full rounded-card border border-border bg-surface px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-primary"
               />
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={() => void submitAnswer()} disabled={!input.trim()} className="rounded-btn bg-primary px-4 py-2 text-sm text-primary-fg disabled:opacity-50">
                   提交
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void forgetAnswer()}
+                  title="不知道：直接记 0 分（进错题本）"
+                  className="flex items-center gap-1 rounded-btn border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger hover:bg-danger/20"
+                >
+                  <XCircle className="h-4 w-4" /> 忘记
                 </button>
                 <button type="button" onClick={() => void skipStage23()} className="flex items-center gap-1 rounded-btn border border-border px-3 py-2 text-sm text-muted hover:bg-bg hover:text-text">
                   <SkipForward className="h-4 w-4" /> 跳过
@@ -536,7 +568,7 @@ export default function StudyPage() {
             <div className={`rounded-card border p-4 text-sm ${feedback.correct ? "border-success/40 bg-success/10" : "border-danger/40 bg-danger/10"}`}>
               <div className="flex items-center gap-2 font-medium">
                 {feedback.correct ? <CheckCircle2 className="h-4 w-4 text-success" /> : <XCircle className="h-4 w-4 text-danger" />}
-                {feedback.correct ? "✓ 正确" : "✗ 错误"} · r₃={feedback.correct ? 4 : 0}
+                {feedback.correct ? "✓ 正确" : feedback.forgot ? "已记 0 分（忘记）" : "✗ 错误"} · r₃={feedback.correct ? 4 : 0}
               </div>
               <div className="mt-1 text-xs text-muted">
                 应为：<span className="font-medium text-text">{feedback.expected}</span>
