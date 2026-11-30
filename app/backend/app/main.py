@@ -18,7 +18,7 @@ from .logging import setup_logging
 from .routers import align, clips, cut, download, materials, search, transcribe, translate
 
 APP_NAME = "Chinese-English Talker"
-APP_VERSION = "0.1.0"
+APP_VERSION = "0.2.0"
 
 logger = logging.getLogger(__name__)
 

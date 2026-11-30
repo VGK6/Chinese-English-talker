@@ -1,5 +1,6 @@
-import type { Card, Deck, ReviewLog } from "@contracts";
+import type { Card, Deck, ReviewLog, WrongWord } from "@contracts";
 import { rebuildCardFromLogs, splitCardKey } from "./srs";
+import { wrongKey } from "./wrongbook";
 
 export const EXPORT_FORMAT = "cet-vocab-export";
 
@@ -30,6 +31,8 @@ export interface ExportFile {
   decks: ExportDeck[];
   cards?: Card[];
   logs: ReviewLog[];
+  /** V0.2.0（S1.5）：错题本记录，旧文件可能缺失 */
+  wrongWords?: WrongWord[];
   settings?: ExportSettings;
 }
 
@@ -76,6 +79,25 @@ function parseSettings(raw: unknown): ExportSettings | undefined {
   return { dailyNewTarget, dailyReviewLimit, studyMode: typeof raw.studyMode === "string" ? raw.studyMode : undefined };
 }
 
+function parseWrongWord(raw: unknown, index: number): WrongWord {
+  if (!isRecord(raw)) throw new Error(`wrongWords[${index}] 不是对象`);
+  const word = raw.word;
+  const deck = raw.deck;
+  if (typeof word !== "string" || !word) throw new Error(`wrongWords[${index}].word 缺失`);
+  if (typeof deck !== "string" || !deck) throw new Error(`wrongWords[${index}].deck 缺失`);
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+  return {
+    word,
+    deck,
+    wrongCount: num(raw.wrongCount),
+    reviewCount: num(raw.reviewCount),
+    addedAt: str(raw.addedAt),
+    lastWrongAt: str(raw.lastWrongAt),
+    lastReviewAt: str(raw.lastReviewAt),
+  };
+}
+
 /** 校验导入文件（蓝图 §4.5：format 不匹配或字段缺失 → 拒绝导入） */
 export function parseExportFile(raw: unknown): ExportFile {
   if (!isRecord(raw)) throw new Error("导入内容不是有效的 JSON 对象");
@@ -83,8 +105,10 @@ export function parseExportFile(raw: unknown): ExportFile {
   if (typeof raw.version !== "string") throw new Error("version 缺失");
   if (!Array.isArray(raw.decks)) throw new Error("decks 缺失");
   if (!Array.isArray(raw.logs)) throw new Error("logs 缺失");
+  if (raw.wrongWords !== undefined && !Array.isArray(raw.wrongWords)) throw new Error("wrongWords 非法");
   const decks = raw.decks.map(parseDeck);
   const logs = raw.logs.map(parseLog);
+  const wrongWords = Array.isArray(raw.wrongWords) ? (raw.wrongWords as unknown[]).map(parseWrongWord) : undefined;
   const source: ExportSource =
     isRecord(raw.source) && (raw.source.device === "pc" || raw.source.device === "phone")
       ? { device: raw.source.device, appVersion: typeof raw.source.appVersion === "string" ? raw.source.appVersion : undefined }
@@ -97,6 +121,7 @@ export function parseExportFile(raw: unknown): ExportFile {
     decks,
     cards: Array.isArray(raw.cards) ? (raw.cards as Card[]) : undefined,
     logs,
+    wrongWords,
     settings: parseSettings(raw.settings),
   };
 }
@@ -196,15 +221,60 @@ export interface MergePlan {
   newCardKeys: string[];
   createdDeckIds: string[];
   deckWordAdds: { deckId: string; added: number }[];
+  /** 错题本新增条数（V0.2.0） */
+  newWrongWordCount: number;
 }
 
-/** 导入预览统计（蓝图 §4.5 导入流程） */
-export function planMerge(file: ExportFile, localLogs: ReviewLog[], localCards: Card[], localDecks: Deck[]): MergePlan {
+/** 错题本合并（契约 §6.8）：按 word@deck 去重；计数取 max；lastWrongAt/lastReviewAt 取较新，addedAt 取较早 */
+export function mergeWrongWords(
+  local: WrongWord[],
+  incoming: WrongWord[]
+): { merged: WrongWord[]; added: number } {
+  const map = new Map<string, WrongWord>();
+  for (const row of local) map.set(wrongKey(row.word, row.deck), row);
+  let added = 0;
+  const later = (a: string, b: string) => (new Date(a).getTime() >= new Date(b).getTime() ? a || b : b || a);
+  const earlier = (a: string, b: string) => {
+    if (!a) return b;
+    if (!b) return a;
+    return new Date(a).getTime() <= new Date(b).getTime() ? a : b;
+  };
+  for (const inc of incoming) {
+    const key = wrongKey(inc.word, inc.deck);
+    const cur = map.get(key);
+    if (!cur) {
+      map.set(key, { ...inc });
+      added += 1;
+      continue;
+    }
+    map.set(key, {
+      word: cur.word,
+      deck: cur.deck,
+      wrongCount: Math.max(cur.wrongCount, inc.wrongCount),
+      reviewCount: Math.max(cur.reviewCount, inc.reviewCount),
+      addedAt: earlier(cur.addedAt, inc.addedAt),
+      lastWrongAt: later(cur.lastWrongAt, inc.lastWrongAt),
+      lastReviewAt: later(cur.lastReviewAt, inc.lastReviewAt),
+    });
+  }
+  return { merged: [...map.values()], added };
+}
+
+/** 导入预览统计（蓝图 §4.5 导入流程；V0.2.0 增加错题本新增条数） */
+export function planMerge(
+  file: ExportFile,
+  localLogs: ReviewLog[],
+  localCards: Card[],
+  localDecks: Deck[],
+  localWrongWords: WrongWord[] = []
+): MergePlan {
   const { added, skipped } = mergeLogs(localLogs, file.logs);
   const localKeys = new Set(localCards.map((c) => c.cardKey));
   const newCardKeys = [...new Set(file.logs.map((l) => l.cardKey))].filter((k) => !localKeys.has(k));
   const localCustom = new Set(localDecks.filter((d) => d.type === "custom").map((d) => d.id));
   const createdDeckIds = file.decks.filter((d) => d.type === "custom" && !localCustom.has(d.id)).map((d) => d.id);
   const merged = mergeDecks(localDecks, file.decks);
-  return { newLogCount: added, duplicateLogCount: skipped, newCardKeys, createdDeckIds, deckWordAdds: merged.wordAdds };
+  const localWrongKeysSet = new Set(localWrongWords.map((w) => wrongKey(w.word, w.deck)));
+  const newWrongWordCount = (file.wrongWords ?? []).filter((w) => !localWrongKeysSet.has(wrongKey(w.word, w.deck))).length;
+  return { newLogCount: added, duplicateLogCount: skipped, newCardKeys, createdDeckIds, deckWordAdds: merged.wordAdds, newWrongWordCount };
 }

@@ -1,12 +1,13 @@
-"""共享契约 A（V0.1.0）：后端 Pydantic 模型，字段与 types.ts / contract.md 一致。
+"""共享契约 A（V0.2.0）：后端 Pydantic 模型，字段与 types.ts / contract.md 一致。
 
-蓝图 §4.5/§4.6/§5.1/§6.2；Transcript/Line/Word 沿用现有项目 models.py 的 JSON 结构。
+蓝图 §4.5/§4.6/§4.8/§5.1/§6.2；Transcript/Line/Word 沿用现有项目 models.py 的 JSON 结构。
+V0.2.0（S1.5）：新增 WrongWord 错题本模型（导出 learning-export.json 的 wrongWords 字段）。
 """
 from typing import List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
-CONTRACT_VERSION = "0.1.0"
+CONTRACT_VERSION = "0.2.0"
 
 
 class Word(BaseModel):
@@ -81,6 +82,18 @@ class Deck(BaseModel):
     name: str
     type: Literal["builtin", "custom"]
     words: List[str] = Field(default_factory=list)
+
+
+class WrongWord(BaseModel):
+    """错题本记录（V0.2.0 / S1.5，蓝图 §4.8）：按 word@deck 唯一。"""
+
+    word: str
+    deck: str
+    wrongCount: int = 0
+    reviewCount: int = 0
+    addedAt: str = ""
+    lastWrongAt: str = ""
+    lastReviewAt: str = ""
 
 
 class MaterialManifestItem(BaseModel):

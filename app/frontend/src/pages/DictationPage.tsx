@@ -45,9 +45,15 @@ export default function DictationPage() {
           setTranscript(t);
           const progress = await db.dictationProgress.get(id);
           if (progress && t.lines.length > 0) {
-            const firstUndone = t.lines.findIndex((_, i) => !progress.doneLines.includes(i));
-            if (firstUndone === -1) setFinished(true);
-            else setIndex(firstUndone);
+            if (progress.totalLines !== t.lines.length) {
+              // T1.5-9d：同 id 素材被重导入/替换（句子数不符）→ 旧进度失效，重新开始
+              await db.dictationProgress.delete(id);
+            } else {
+              if (progress.scores) setResults(progress.scores);
+              const firstUndone = t.lines.findIndex((_, i) => !progress.doneLines.includes(i));
+              if (firstUndone === -1) setFinished(true);
+              else setIndex(firstUndone);
+            }
           }
         }
       } catch (err) {
@@ -60,6 +66,17 @@ export default function DictationPage() {
       alive = false;
     };
   }, [id]);
+
+  // T1.5-9c：进行中刷新/关闭前提示（进度已随提交即时保存）
+  useEffect(() => {
+    if (loading || finished) return;
+    const handler = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, [loading, finished]);
 
   // 进入句子：尝试播放一遍并聚焦输入框
   useEffect(() => {
@@ -78,15 +95,14 @@ export default function DictationPage() {
     const judged = judgeSentence(current.text, input);
     setResult(judged);
     setAnswerShown(false);
-    setResults((prev) => ({
-      ...prev,
-      [index]: {
-        score: judged.score,
-        wrong: judged.words
-          .filter((w) => w.kind !== "correct")
-          .map((w) => (w.kind === "missing" ? w.expected : w.actual)),
-      },
-    }));
+    const entry = {
+      score: judged.score,
+      wrong: judged.words
+        .filter((w) => w.kind !== "correct")
+        .map((w) => (w.kind === "missing" ? w.expected : w.actual)),
+    };
+    setResults((prev) => ({ ...prev, [index]: entry }));
+    void saveProgress(index, entry);
     inputRef.current?.blur();
   };
 
@@ -94,10 +110,13 @@ export default function DictationPage() {
     if (!current) return;
     setAnswerShown(true);
     setResult(null);
-    setResults((prev) => ({ ...prev, [index]: { score: 0, wrong: [] } }));
+    const entry = { score: 0, wrong: [] as string[] };
+    setResults((prev) => ({ ...prev, [index]: entry }));
+    void saveProgress(index, entry);
   };
 
-  const markDone = async (lineIndex: number) => {
+  /** 立即保存进度 + 当次成绩（T1.5-9c：提交/显示答案即落库，返回/刷新不丢） */
+  const saveProgress = async (lineIndex: number, entry?: { score: number; wrong: string[] }) => {
     const row = (await db.dictationProgress.get(id)) ?? {
       materialId: id,
       doneLines: [] as number[],
@@ -106,11 +125,14 @@ export default function DictationPage() {
     };
     const done = new Set(row.doneLines);
     done.add(lineIndex);
+    const scores = { ...(row.scores ?? {}) };
+    if (entry) scores[lineIndex] = entry;
     const now = new Date();
     await db.dictationProgress.put({
       materialId: id,
       doneLines: [...done].sort((a, b) => a - b),
       totalLines: lines.length,
+      scores,
       updatedAt: now.toISOString(),
     });
     markLastStudy(now);
@@ -118,7 +140,7 @@ export default function DictationPage() {
 
   const next = async () => {
     if (!current) return;
-    await markDone(index);
+    await saveProgress(index);
     setInput("");
     setResult(null);
     setAnswerShown(false);

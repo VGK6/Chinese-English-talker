@@ -1,6 +1,6 @@
-"""共享契约（V0.1.0）的后端入口：通过 importlib 加载 app/shared/contracts/models.py。
+"""共享契约（V0.2.0）的后端入口：通过 importlib 加载 app/shared/contracts/models.py。
 
-单一事实源：Transcript/Line/Word 等 Pydantic 模型与前端 types.ts 保持一致，
+单一事实源：Transcript/Line/Word/WrongWord 等 Pydantic 模型与前端 types.ts 保持一致，
 后端不在本地重复定义字段（避免契约漂移）。
 """
 from __future__ import annotations

@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { Card, Deck, ReviewLog } from "@contracts";
+import type { Card, Deck, ReviewLog, WrongWord } from "@contracts";
 import { newCardRow } from "../srs";
 import {
   EXPORT_FORMAT,
   logKey,
   mergeDecks,
   mergeLogs,
+  mergeWrongWords,
   parseExportFile,
   planMerge,
   rebuildCardsFromLogs,
@@ -106,5 +107,50 @@ describe("导入合并（蓝图 §4.5）", () => {
     expect(plan.duplicateLogCount).toBe(0);
     expect(plan.newCardKeys).toEqual(["z@cet4"]);
     expect(plan.createdDeckIds).toEqual(["custom-00000002"]);
+    expect(plan.newWrongWordCount).toBe(0);
+  });
+
+  it("错题本校验与合并（V0.2.0）：按 word@deck 去重、计数取 max、时间取较新/较早", () => {
+    const wrong = (word: string, deck: string, wrongCount: number, reviewCount: number, lastWrongAt: string): WrongWord => ({
+      word,
+      deck,
+      wrongCount,
+      reviewCount,
+      addedAt: "2026-11-01T08:00:00Z",
+      lastWrongAt,
+      lastReviewAt: lastWrongAt,
+    });
+    const local = [wrong("abandon", "cet4", 1, 2, "2026-11-02T08:00:00Z")];
+    const incoming = [
+      wrong("abandon", "cet4", 3, 1, "2026-11-03T08:00:00Z"),
+      wrong("zebra", "cet6", 2, 0, "2026-11-03T09:00:00Z"),
+    ];
+    const result = mergeWrongWords(local, incoming);
+    expect(result.added).toBe(1);
+    expect(result.merged.length).toBe(2);
+    const abandon = result.merged.find((w) => w.word === "abandon");
+    expect(abandon?.wrongCount).toBe(3); // max
+    expect(abandon?.reviewCount).toBe(2); // max
+    expect(abandon?.lastWrongAt).toBe("2026-11-03T08:00:00Z"); // 较新
+    expect(abandon?.addedAt).toBe("2026-11-01T08:00:00Z"); // 较早
+  });
+
+  it("导出文件缺 wrongWords（旧版 0.1.0）可正常解析；非法 wrongWords 拒绝", () => {
+    const base = {
+      format: EXPORT_FORMAT,
+      version: "0.1.0",
+      exportedAt: "",
+      source: { device: "pc" as const },
+      decks: [],
+      logs: [],
+    };
+    expect(parseExportFile(base).wrongWords).toBeUndefined();
+    const withWrong = parseExportFile({
+      ...base,
+      wrongWords: [{ word: "a", deck: "cet4", wrongCount: 1, reviewCount: 0, addedAt: "", lastWrongAt: "", lastReviewAt: "" }],
+    });
+    expect(withWrong.wrongWords?.length).toBe(1);
+    expect(() => parseExportFile({ ...base, wrongWords: "bad" })).toThrow();
+    expect(() => parseExportFile({ ...base, wrongWords: [{ word: "" , deck: "cet4" }] })).toThrow();
   });
 });

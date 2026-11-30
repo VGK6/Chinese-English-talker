@@ -104,7 +104,7 @@ export default function SettingsPage() {
     setImporting(true);
     try {
       const result = await applyImport(importData.file, useFileSettings);
-      toast(`导入完成：新增日志 ${result.logsAdded} 条，去重跳过 ${result.skipped} 条`);
+      toast(`导入完成：新增日志 ${result.logsAdded} 条，去重跳过 ${result.skipped} 条，错题本新增 ${result.wrongAdded} 条`);
       setImportOpen(false);
       setImportData(null);
     } catch (err) {
@@ -289,7 +289,7 @@ export default function SettingsPage() {
           {importData && (
             <div className="rounded-btn bg-bg p-3 text-xs leading-relaxed">
               <div>新增日志 {importData.plan.newLogCount} 条 · 重复跳过 {importData.plan.duplicateLogCount} 条</div>
-              <div>补建卡片 {importData.plan.newCardKeys.length} 张 · 新建自定义词书 {importData.plan.createdDeckIds.length} 本</div>
+              <div>补建卡片 {importData.plan.newCardKeys.length} 张 · 新建自定义词书 {importData.plan.createdDeckIds.length} 本 · 错题本新增 {importData.plan.newWrongWordCount} 条</div>
               {importData.plan.deckWordAdds.length > 0 && (
                 <div>词书词表新增：{importData.plan.deckWordAdds.map((w) => `+${w.added}`).join("、")} 词</div>
               )}

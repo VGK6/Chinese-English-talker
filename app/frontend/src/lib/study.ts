@@ -1,7 +1,15 @@
 import type { Card } from "@contracts";
 import { db } from "./db";
 import { endOfDay } from "./ids";
-import { getLearningSettings, getSelectedDeckIds, type StudyQueue, type StudyQueueItem } from "./settings";
+import {
+  getLearningSettings,
+  getSelectedDeckIds,
+  getWrongQueueBuiltAt,
+  setWrongQueueBuiltAt,
+  type StudyQueue,
+  type StudyQueueItem,
+} from "./settings";
+import { markWrongInjected, planWrongInjection, wrongKey } from "./wrongbook";
 
 export type StudyMode = "learn" | "review";
 
@@ -10,7 +18,10 @@ export function cardIsDue(card: Card, now: Date = new Date()): boolean {
   return card.reps > 0 && new Date(card.due).getTime() <= endOfDay(now).getTime();
 }
 
-/** 构建学习队列：到期复习优先（due 升序，受复习上限约束）→ 新词按词书顺序补足每日目标 */
+/**
+ * 构建学习队列（蓝图 §4.2 / §4.8）：
+ * 错题注入（必现 + 加权随机 min5）→ 到期复习优先（due 升序，受复习上限约束）→ 新词按词书顺序补足每日目标。
+ */
 export async function buildSession(mode: StudyMode, now: Date = new Date()): Promise<StudyQueue> {
   const deckIds = await getSelectedDeckIds();
   if (deckIds.length === 0) throw new Error("请先勾选词书");
@@ -22,6 +33,13 @@ export async function buildSession(mode: StudyMode, now: Date = new Date()): Pro
   const allCards = (await db.cards.toArray()).filter((c) => deckIds.includes(c.deck));
   const byKey = new Map(allCards.map((c) => [c.cardKey, c]));
 
+  // 错题注入：上一轮出错 → 必现；其余每轮随机抽 min(候选数,5)（按 wrongCount 加权）
+  const lastBuiltAt = await getWrongQueueBuiltAt();
+  const wrongRows = (await db.wrongWords.toArray()).filter((w) => deckIds.includes(w.deck));
+  const plan = planWrongInjection(wrongRows, lastBuiltAt);
+  const injectedRows = [...plan.mandatory, ...plan.sampled].filter((row) => byKey.has(wrongKey(row.word, row.deck)));
+  const injectedItems: StudyQueueItem[] = injectedRows.map((row) => ({ cardKey: wrongKey(row.word, row.deck), isNew: false }));
+
   const dueCards = allCards
     .filter((c) => cardIsDue(c, now))
     .sort((a, b) => new Date(a.due).getTime() - new Date(b.due).getTime());
@@ -29,17 +47,31 @@ export async function buildSession(mode: StudyMode, now: Date = new Date()): Pro
     .slice(0, settings.dailyReviewLimit)
     .map((c) => ({ cardKey: c.cardKey, isNew: false }));
 
-  const items: StudyQueueItem[] = [...dueItems];
+  const newItems: StudyQueueItem[] = [];
   if (mode === "learn") {
     outer: for (const deck of decks) {
       for (const word of deck.words) {
         const card = byKey.get(`${word}@${deck.id}`);
         if (!card || card.state !== 0 || card.reps !== 0) continue;
-        items.push({ cardKey: card.cardKey, isNew: true });
-        if (items.length - dueItems.length >= settings.dailyNewTarget) break outer;
+        newItems.push({ cardKey: card.cardKey, isNew: true });
+        if (newItems.length >= settings.dailyNewTarget) break outer;
       }
     }
   }
+
+  // 去重合并：注入最前 → 到期 → 新词
+  const seen = new Set<string>();
+  const items: StudyQueueItem[] = [];
+  for (const item of [...injectedItems, ...dueItems, ...newItems]) {
+    if (seen.has(item.cardKey)) continue;
+    seen.add(item.cardKey);
+    items.push(item);
+  }
+
+  if (injectedRows.length > 0) {
+    await markWrongInjected(injectedRows, now);
+  }
+  await setWrongQueueBuiltAt(now.getTime());
 
   return {
     items,

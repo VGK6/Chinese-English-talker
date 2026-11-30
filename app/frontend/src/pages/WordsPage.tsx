@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useLiveQuery } from "dexie-react-hooks";
-import { BarChart3, Bookmark, Heart, Plus, Settings2, Sparkles } from "lucide-react";
+import { BarChart3, Bookmark, Heart, Plus, Settings2, Sparkles, TriangleAlert } from "lucide-react";
 import type { Deck } from "@contracts";
 import { db } from "../lib/db";
 import { useIsMobile } from "../hooks/useIsMobile";
@@ -28,6 +28,7 @@ export default function WordsPage() {
   const decks = useLiveQuery(() => db.decks.toArray(), []);
   const cards = useLiveQuery(() => db.cards.toArray(), []);
   const inboxRows = useLiveQuery(() => db.inbox.toArray(), []);
+  const wrongRows = useLiveQuery(() => db.wrongWords.toArray(), []);
   const [selected, setSelected] = useState<string[]>([]);
   const [settings, setSettings] = useState<LearningSettings | null>(null);
   const [goalOpen, setGoalOpen] = useState(false);
@@ -113,7 +114,7 @@ export default function WordsPage() {
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold md:text-2xl">单词</h1>
-          <p className="mt-1 text-sm text-muted">词书选择 · 闪卡学习/自评 · 复习调度 · 统计</p>
+          <p className="mt-1 text-sm text-muted">词书选择 · 三环节学习（翻译/听写/中译英）· 复习调度 · 统计</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -144,8 +145,19 @@ export default function WordsPage() {
               <span className="rounded-full bg-primary/10 px-1.5 text-[10px] text-primary">{inboxRows.length}</span>
             )}
           </Link>
+          <Link
+            to="/words/wrongbook"
+            className="flex items-center gap-1.5 rounded-btn border border-border px-3 py-1.5 text-sm text-muted hover:bg-bg hover:text-text"
+          >
+            <TriangleAlert className="h-4 w-4" /> 错题本
+            {wrongRows && wrongRows.length > 0 && (
+              <span className="rounded-full bg-danger/10 px-1.5 text-[10px] text-danger">{wrongRows.length}</span>
+            )}
+          </Link>
         </div>
       </header>
+
+      <p className="-mt-2 text-xs text-muted">学习/复习：①看词翻译 → ②单词听写 → ③中译英（三环节加权计分，0 分自动进错题本）</p>
 
       {deckList.length === 0 ? (
         <div className="rounded-card border border-border bg-surface p-8 text-center text-sm text-muted">词库加载中…</div>

@@ -315,7 +315,8 @@ def import_zip(cfg: dict, data: bytes) -> dict:
     if manifest.get("format") != "listen-material":
         raise ValueError("素材包格式不匹配（format 需为 listen-material）")
     version = str(manifest.get("version") or "")
-    if version and version != CONTRACT_VERSION:
+    # 契约 0.2.0（S1.5）只新增错题本字段，素材包 schema 未变 → 兼容 0.1.0 旧包
+    if version and version not in ("0.1.0", "0.2.0"):
         raise ValueError(f"素材包版本不支持：{version}")
 
     items = manifest.get("materials") or []

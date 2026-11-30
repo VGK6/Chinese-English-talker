@@ -5,17 +5,18 @@ import { ArrowLeft } from "lucide-react";
 import { db } from "../lib/db";
 import { computeStats } from "../lib/stats";
 
-/** 统计页（蓝图 §4.4）：概览卡 + 近 7/30 天柱状图 + 各词书进度 */
+/** 统计页（蓝图 §4.4）：概览卡 + 近 7/30 天柱状图 + 各词书进度 + 错题指标（S1.5） */
 export default function StatsPage() {
   const cards = useLiveQuery(() => db.cards.toArray(), []);
   const logs = useLiveQuery(() => db.reviewLogs.toArray(), []);
   const decks = useLiveQuery(() => db.decks.toArray(), []);
+  const wrongWords = useLiveQuery(() => db.wrongWords.toArray(), []);
   const [period, setPeriod] = useState<7 | 30>(7);
 
   const summary = useMemo(() => {
     const logRows = (logs ?? []).map(({ id, ...rest }) => rest);
-    return computeStats(cards ?? [], logRows, decks ?? []);
-  }, [cards, logs, decks]);
+    return computeStats(cards ?? [], logRows, decks ?? [], wrongWords ?? []);
+  }, [cards, logs, decks, wrongWords]);
 
   const days = summary.days.slice(-period);
   const maxReviews = Math.max(1, ...days.map((d) => d.reviews));
@@ -56,6 +57,38 @@ export default function StatsPage() {
           </div>
         ))}
       </div>
+
+      <section className="rounded-card border border-border bg-surface p-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-medium">错题本</h2>
+          <Link to="/words/wrongbook" className="text-xs text-primary hover:underline">
+            查看错题本 →
+          </Link>
+        </div>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <div className="rounded-btn bg-bg p-3">
+            <div className="text-xs text-muted">错题本词数</div>
+            <div className="mt-1 text-2xl font-semibold">{summary.wrongCount}</div>
+          </div>
+          <div className="rounded-btn bg-bg p-3">
+            <div className="text-xs text-muted">答错 Top10（按答错次数）</div>
+            {summary.wrongTop.length === 0 ? (
+              <p className="mt-2 text-xs text-muted">暂无错题 🎉</p>
+            ) : (
+              <ol className="mt-2 space-y-1 text-xs">
+                {summary.wrongTop.map((item, index) => (
+                  <li key={`${item.word}@${item.deck}`} className="flex justify-between gap-2">
+                    <span className="truncate">
+                      {index + 1}. {item.word}
+                    </span>
+                    <span className="shrink-0 text-muted">{item.count} 次</span>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+        </div>
+      </section>
 
       <section className="rounded-card border border-border bg-surface p-4">
         <h2 className="text-sm font-medium">近 {period} 天复习量</h2>

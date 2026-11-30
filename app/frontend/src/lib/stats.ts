@@ -1,4 +1,4 @@
-import type { Card, Deck, ReviewLog } from "@contracts";
+import type { Card, Deck, ReviewLog, WrongWord } from "@contracts";
 import { localDateKey } from "./ids";
 
 export interface DayStat {
@@ -23,10 +23,20 @@ export interface StatsSummary {
   accuracy: number | null;
   days: DayStat[];
   deckProgress: DeckProgress[];
+  /** 错题本词数（S1.5） */
+  wrongCount: number;
+  /** 答错 Top10（按 wrongCount 降序） */
+  wrongTop: { word: string; deck: string; count: number }[];
 }
 
-/** 统计口径（蓝图 §4.4）：累计=已学卡数(reps>0)；连续天数=截至今日连续有日志；今日=当日日志数；正确率=(good+easy)/总数 */
-export function computeStats(cards: Card[], logs: ReviewLog[], decks: Deck[], now: Date = new Date()): StatsSummary {
+/** 统计口径（蓝图 §4.4）：累计=已学卡数(reps>0)；连续天数=截至今日连续有日志；今日=当日日志数；正确率=(good+easy)/总数；错题=错题本记录 */
+export function computeStats(
+  cards: Card[],
+  logs: ReviewLog[],
+  decks: Deck[],
+  wrongWords: WrongWord[] = [],
+  now: Date = new Date()
+): StatsSummary {
   const dayMap = new Map<string, { reviews: number; correct: number }>();
   for (const log of logs) {
     const day = localDateKey(new Date(log.reviewedAt));
@@ -71,5 +81,10 @@ export function computeStats(cards: Card[], logs: ReviewLog[], decks: Deck[], no
     accuracy,
     days,
     deckProgress,
+    wrongCount: wrongWords.length,
+    wrongTop: [...wrongWords]
+      .sort((a, b) => b.wrongCount - a.wrongCount || a.word.localeCompare(b.word))
+      .slice(0, 10)
+      .map((w) => ({ word: w.word, deck: w.deck, count: w.wrongCount })),
   };
 }

@@ -1,4 +1,4 @@
-# 共享契约 A（数据模型）· V0.1.0
+# 共享契约 A（数据模型）· V0.2.0
 
 > 状态：**新建基线**（S0/F00 产出，2026-11-02，用户已批准）。
 > 依据：`05-最终产品蓝图-v1.md` §4.5/§4.6/§5.1/§6.2；`原始规划.md` §7.1。
@@ -7,7 +7,7 @@
 
 ## 0. 版本与变更规则
 
-- 当前版本 **V0.1.0**；`version.json` 同步记录 contract/frontend/backend 三端版本；
+- 当前版本 **V0.2.0**（2026-11-04，S1.5 新增 WrongWord）；`version.json` 同步记录 contract/frontend/backend 三端版本；
 - 只增不改：新字段以向后兼容方式追加（可选字段），删除/改名须升主版本并经用户批准；
 - 变更流程：提交变更请求 → 用户批准 → 递增版本号 → 三端文件同步修改 → T 窗口核对。
 
@@ -76,6 +76,22 @@ Word       = { text: string, start_ms: int, end_ms: int }
 | `type` | `builtin`\|`custom` | 类型 |
 | `words` | string[] | 词表（仅 custom 生效；内置词表来自数据文件） |
 
+### WrongWord（错题本记录，V0.2.0 / S1.5，蓝图 §4.8）
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `word` | string | 单词 |
+| `deck` | string | 所属词书（按 `word@deck` 唯一） |
+| `wrongCount` | int | 答错次数（累计；一次复习中同一词只计一次） |
+| `reviewCount` | int | 作为错题出现的复习次数（注入队列时 +1） |
+| `addedAt` | string | 首次进入错题本时间（ISO） |
+| `lastWrongAt` | string | 最近一次答错时间（ISO） |
+| `lastReviewAt` | string | 最近一次作为错题出现的时间（ISO） |
+
+**触发**：单词复习三环节（S1.5 阶段②听写 / 阶段③中译英）任一得 0 分，结算时进入错题本（`wrongCount+1`，一次复习只计一次）；
+**出现**：进入后下一次复习必现；后续每轮随机抽取 `min(错题本词数, 5)` 个（按 `wrongCount` 加权）；
+**移出**：仅手动移出（错题本页，二次确认）；答对不自动移出。
+
 ## 3. 素材包（MaterialManifest）
 
 `material-package.zip` = `manifest.json` + `audio/*` + `transcripts/*.json`（Transcript 结构）。
@@ -83,7 +99,7 @@ Word       = { text: string, start_ms: int, end_ms: int }
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `format` | `"listen-material"` | 固定 |
-| `version` | string | 契约版本（如 `0.1.0`） |
+| `version` | string | 契约版本（如 `0.2.0`；导入兼容 `0.1.0`） |
 | `exportedAt` | string | ISO 时间 |
 | `materials[].id` | string | `mat-<8位hex>` |
 | `materials[].title` | string | 标题 |
@@ -118,12 +134,20 @@ Word       = { text: string, start_ms: int, end_ms: int }
 4. **设置取舍**：`settings` 默认保留本地设置，导入时弹窗询问；
 5. **校验**：`format` 不匹配或字段缺失 → 拒绝导入，不写库；
 6. **回滚**：导入前自动备份本地快照，失败可一键恢复；
-7. **词书合并**：内置词书忽略；自定义词书按 id：本地无 → 创建（含词表），本地有 → 词表取并集去重。
+7. **词书合并**：内置词书忽略；自定义词书按 id：本地无 → 创建（含词表），本地有 → 词表取并集去重；
+8. **错题本合并**（V0.2.0）：按 `word@deck` 去重；`wrongCount` / `reviewCount` 取 max；时间（`lastWrongAt` / `lastReviewAt`）取较新，`addedAt` 取较早。
 
-导出文件 Schema 见蓝图 §4.5（`format: "cet-vocab-export"`）。
+导出文件 Schema 见蓝图 §4.5（`format: "cet-vocab-export"`，V0.2.0 增加 `wrongWords[]`）。
 
 ## 7. 变更记录
 
 ### 2026-11-02（F00 窗口）· V0.1.0 创建
 - 按蓝图 §4.5/§4.6/§5.1/§6.2 建立字段基线；Transcript/Line/Word 原样沿用现有 models.py；
 - 用户批准蓝图时一并批准本契约基线。
+
+### 2026-11-04（S1.5 窗口）· V0.2.0
+- 新增 `WrongWord` 错题本模型（蓝图 §4.8，用户 2026-11-03 拍板）；
+- 导出 `learning-export.json` 增加 `wrongWords[]` 与合并规则（max / 较新）；
+- `version.json`、`types.ts`、`models.py`、`package.json`、`backend` 版本六处同步 0.2.0；
+- 素材包 `version` 字段说明同步；backend 素材包导入兼容 0.1.0 旧包。
+

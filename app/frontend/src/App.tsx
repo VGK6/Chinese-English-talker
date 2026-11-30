@@ -19,6 +19,7 @@ import SettingsPage from "./pages/SettingsPage";
 import StatsPage from "./pages/StatsPage";
 import StudyPage from "./pages/StudyPage";
 import WordsPage from "./pages/WordsPage";
+import WrongBookPage from "./pages/WrongBookPage";
 
 type InitState = { state: "loading" | "ready" | "error"; step?: string; error?: string };
 
@@ -81,6 +82,7 @@ export default function App() {
               <Route path="/words/stats" element={<StatsPage />} />
               <Route path="/words/favorites" element={<FavoritesPage />} />
               <Route path="/words/inbox" element={<InboxPage />} />
+              <Route path="/words/wrongbook" element={<WrongBookPage />} />
               <Route path="/listening" element={<ListeningPage />} />
               <Route path="/listening/player/:id" element={<PlayerPage />} />
               <Route path="/listening/dictation/:id" element={<DictationPage />} />

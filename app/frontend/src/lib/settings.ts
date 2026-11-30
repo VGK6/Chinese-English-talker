@@ -18,18 +18,33 @@ export interface StudyQueueItem {
   isNew: boolean;
 }
 
-/** 学习页队列持久化（退出重进可续，蓝图 §4.2） */
+/** 三环节单词语义（S1.5）：r1 自评 1~4；r2/r3 正确=4 错误=0；skip 表示该环节被跳过（不计加权） */
+export interface StageScores {
+  r1?: number;
+  r2?: number;
+  r3?: number;
+  skip1?: boolean;
+  skip2?: boolean;
+  skip3?: boolean;
+  /** 已结算（写 ReviewLog + 错题本判定完成） */
+  settled?: boolean;
+}
+
+/** 学习页队列持久化（退出重进可续，蓝图 §4.2；S1.5 扩展 stageDone 断点） */
 export interface StudyQueue {
   items: StudyQueueItem[];
   decks: string[];
   retried: string[];
   skipped: string[];
   createdAt: string;
+  /** 三环节断点（本地快照，不导出） */
+  stageDone?: Record<string, StageScores>;
 }
 
 const SELECTED_DECKS_KEY = "selectedDeckIds";
 const LEARNING_SETTINGS_KEY = "learningSettings";
 const STUDY_QUEUE_KEY = "studyQueue";
+const WRONG_QUEUE_BUILT_KEY = "wrongQueueBuiltAt";
 
 export async function getSetting<T>(key: string, fallback: T): Promise<T> {
   const row = await db.settings.get(key);
@@ -79,6 +94,15 @@ export async function getStudyQueue(): Promise<StudyQueue | null> {
 
 export async function saveStudyQueue(queue: StudyQueue | null): Promise<void> {
   await setSetting(STUDY_QUEUE_KEY, queue);
+}
+
+/** 错题本注入时间点（S1.5：上轮构建时间，用于"下一次复习必现"判定；本地设置不导出） */
+export async function getWrongQueueBuiltAt(): Promise<number | null> {
+  return getSetting<number | null>(WRONG_QUEUE_BUILT_KEY, null);
+}
+
+export async function setWrongQueueBuiltAt(at: number): Promise<void> {
+  await setSetting(WRONG_QUEUE_BUILT_KEY, at);
 }
 
 /** 学习队列中的复习卡统计（首页"待复习"数字） */

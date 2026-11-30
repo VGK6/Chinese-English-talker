@@ -171,6 +171,8 @@ export default function ListeningPage() {
     if (!deleteTarget) return;
     try {
       await api.deleteMaterial(deleteTarget.id);
+      // T1.5-9d：同步清除本机听写进度（避免同 id 重导入继承旧进度）
+      await db.dictationProgress.delete(deleteTarget.id);
       toast("素材已删除");
       setDeleteTarget(null);
       await refresh();

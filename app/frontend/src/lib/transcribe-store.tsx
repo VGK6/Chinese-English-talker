@@ -36,7 +36,13 @@ function loadStored(): Record<string, TranscribeEntry> {
     const raw = sessionStorage.getItem(STORAGE_KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw) as Record<string, TranscribeEntry>;
-    return parsed && typeof parsed === "object" ? parsed : {};
+    if (!parsed || typeof parsed !== "object") return {};
+    // T1.5-9e：仅保留进行中的任务；上次会话遗留的 done/error 条目丢弃，避免重复 toast
+    const out: Record<string, TranscribeEntry> = {};
+    for (const [materialId, entry] of Object.entries(parsed)) {
+      if (entry && entry.status === "running" && typeof entry.taskId === "string") out[materialId] = entry;
+    }
+    return out;
   } catch {
     return {};
   }

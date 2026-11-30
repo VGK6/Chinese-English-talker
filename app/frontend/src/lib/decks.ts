@@ -3,6 +3,7 @@ import { db } from "./db";
 import { markCleared } from "./data-guard";
 import { getWordLookup } from "./dict";
 import { genCustomDeckId } from "./ids";
+import { saveStudyQueue } from "./settings";
 import { newCardRow } from "./srs";
 
 export function cardKeyFor(word: string, deckId: string): string {
@@ -81,35 +82,41 @@ export async function renameDeck(deckId: string, name: string): Promise<void> {
   await db.decks.update(deckId, { name: trimmed });
 }
 
-/** 删除词书：连带删除该词书卡片与复习记录（二次确认由 UI 负责，蓝图 §4.7） */
+/** 删除词书：连带删除该词书卡片与复习记录、错题本记录与学习队列快照（T1.5-9b） */
 export async function deleteDeck(deckId: string): Promise<void> {
   const deck = await db.decks.get(deckId);
   if (!deck) return;
   if (deck.type === "builtin") throw new Error("内置词书不可删除");
   const keys = deck.words.map((w) => cardKeyFor(w, deck.id));
-  await db.transaction("rw", db.decks, db.cards, db.reviewLogs, async () => {
+  await db.transaction("rw", db.decks, db.cards, db.reviewLogs, db.wrongWords, async () => {
     await db.decks.delete(deckId);
     await db.cards.bulkDelete(keys);
     for (const key of keys) {
       const ids = await db.reviewLogs.where("cardKey").equals(key).primaryKeys();
       if (ids.length) await db.reviewLogs.bulkDelete(ids);
     }
+    const wrongPairs = await db.wrongWords.where("deck").equals(deckId).primaryKeys();
+    if (wrongPairs.length) await db.wrongWords.bulkDelete(wrongPairs);
   });
+  await saveStudyQueue(null);
   markCleared();
 }
 
-async function resetCardsAndLogs(keys: string[]): Promise<void> {
+async function resetCardsAndLogs(keys: string[], deckId: string): Promise<void> {
   const cards = await db.cards.bulkGet(keys);
   const reset = cards
     .filter((c): c is NonNullable<typeof c> => Boolean(c))
     .map((c) => newCardRow(c.cardKey, c.deck, c.word, c.favorite));
-  await db.transaction("rw", db.cards, db.reviewLogs, async () => {
+  await db.transaction("rw", db.cards, db.reviewLogs, db.wrongWords, async () => {
     for (let i = 0; i < reset.length; i += 1000) await db.cards.bulkPut(reset.slice(i, i + 1000));
     for (const key of keys) {
       const ids = await db.reviewLogs.where("cardKey").equals(key).primaryKeys();
       if (ids.length) await db.reviewLogs.bulkDelete(ids);
     }
+    const wrongPairs = await db.wrongWords.where("deck").equals(deckId).primaryKeys();
+    if (wrongPairs.length) await db.wrongWords.bulkDelete(wrongPairs);
   });
+  await saveStudyQueue(null);
   markCleared();
 }
 
@@ -117,19 +124,21 @@ async function resetCardsAndLogs(keys: string[]): Promise<void> {
 export async function clearDeckLearning(deckId: string): Promise<void> {
   const deck = await db.decks.get(deckId);
   if (!deck) return;
-  await resetCardsAndLogs(deck.words.map((w) => cardKeyFor(w, deck.id)));
+  await resetCardsAndLogs(deck.words.map((w) => cardKeyFor(w, deck.id)), deckId);
   markCleared();
 }
 
-/** 清除全部学习数据：所有词书卡片/日志重置，词表与收藏保留（设置→数据） */
+/** 清除全部学习数据：所有词书卡片/日志重置 + 错题本清空 + 队列快照清空，词表与收藏保留（设置→数据） */
 export async function clearAllLearning(): Promise<void> {
   const cards = await db.cards.toArray();
   const reset = cards.map((c) => newCardRow(c.cardKey, c.deck, c.word, c.favorite));
-  await db.transaction("rw", db.cards, db.reviewLogs, async () => {
+  await db.transaction("rw", db.cards, db.reviewLogs, db.wrongWords, async () => {
     await db.reviewLogs.clear();
     await db.cards.clear();
+    await db.wrongWords.clear();
     for (let i = 0; i < reset.length; i += 1000) await db.cards.bulkPut(reset.slice(i, i + 1000));
   });
+  await saveStudyQueue(null);
   markCleared();
 }
 

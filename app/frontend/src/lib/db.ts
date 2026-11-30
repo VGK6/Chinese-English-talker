@@ -1,5 +1,5 @@
 import Dexie, { type Table } from "dexie";
-import type { Card, Deck, ReviewLog, WordRecord } from "@contracts";
+import type { Card, Deck, ReviewLog, WordRecord, WrongWord } from "@contracts";
 
 export interface SettingsRow {
   key: string;
@@ -26,6 +26,8 @@ export interface DictationProgressRow {
   doneLines: number[];
   totalLines: number;
   updatedAt: string;
+  /** 当次成绩摘要（S1.5 T1.5-9c：刷新后可复盘） */
+  scores?: Record<number, { score: number; wrong: string[] }>;
 }
 
 export type ReviewLogRow = ReviewLog & { id?: number };
@@ -39,6 +41,8 @@ export class AppDB extends Dexie {
   settings!: Table<SettingsRow, string>;
   snapshots!: Table<SnapshotRow, string>;
   dictationProgress!: Table<DictationProgressRow, string>;
+  /** 错题本（S1.5 / 契约 0.2.0）：复合主键 [deck, word] */
+  wrongWords!: Table<WrongWord, [string, string]>;
 
   constructor() {
     super("cet-talker");
@@ -60,6 +64,18 @@ export class AppDB extends Dexie {
       settings: "key",
       snapshots: "id",
       dictationProgress: "materialId",
+    });
+    // S1.5（契约 0.2.0）：新增错题本表；Dexie 增量升级，旧表数据保留
+    this.version(3).stores({
+      words: "word",
+      cards: "cardKey, deck, due, state",
+      reviewLogs: "++id, cardKey, reviewedAt",
+      decks: "id",
+      inbox: "word",
+      settings: "key",
+      snapshots: "id",
+      dictationProgress: "materialId",
+      wrongWords: "[deck+word], word, deck",
     });
   }
 }

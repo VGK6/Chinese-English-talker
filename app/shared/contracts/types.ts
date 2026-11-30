@@ -1,10 +1,11 @@
 /**
- * 共享契约 A（V0.1.0）：前端 ↔ 后端 JSON 字段定义（蓝图 §4.5/§4.6/§5.1/§6.2）。
+ * 共享契约 A（V0.2.0）：前端 ↔ 后端 JSON 字段定义（蓝图 §4.5/§4.6/§4.8/§5.1/§6.2）。
  * 与同目录 models.py、contract.md 字段一致；变更须递增版本号并经用户批准（蓝图 §十一）。
+ * V0.2.0（S1.5）：新增 WrongWord 错题本模型与导出 wrongWords 字段。
  * 注意：Transcript/Line/Word 沿用现有项目 models.py 的 JSON 结构，原样作为契约。
  */
 
-export const CONTRACT_VERSION = "0.1.0";
+export const CONTRACT_VERSION = "0.2.0";
 
 /** 词级时间戳（毫秒，媒体时间坐标） */
 export interface Word {
@@ -77,6 +78,22 @@ export interface Deck {
   type: "builtin" | "custom";
   /** 仅 custom 生效；内置词表来自数据文件 */
   words: string[];
+}
+
+/** 错题本记录（V0.2.0 / S1.5，蓝图 §4.8）：按 word@deck 唯一 */
+export interface WrongWord {
+  word: string;
+  deck: string;
+  /** 答错次数（累计，一次复习只计一次） */
+  wrongCount: number;
+  /** 作为错题出现的复习次数（注入队列时 +1） */
+  reviewCount: number;
+  /** 首次进入错题本时间（ISO） */
+  addedAt: string;
+  /** 最近一次答错时间（ISO） */
+  lastWrongAt: string;
+  /** 最近一次作为错题出现的时间（ISO） */
+  lastReviewAt: string;
 }
 
 /** 素材包 manifest 条目 */
