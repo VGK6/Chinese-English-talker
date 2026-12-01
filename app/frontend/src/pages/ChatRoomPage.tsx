@@ -1,18 +1,31 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, Loader2, MessageCircle, RefreshCw, Send, Square, Volume2 } from "lucide-react";
+import { ArrowLeft, Loader2, MessageCircle, Mic, RefreshCw, Send, Square, Volume2, X } from "lucide-react";
 import { db } from "../lib/db";
 import { sceneById } from "../lib/scenes";
 import {
   correctChat,
   getConversation,
   getResources,
+  getTtsSettings,
   listConversations,
   streamChat,
+  synthesizeSpeech,
+  transcribeAudio,
   type ConversationInfo,
   type CorrectionItem,
   type RagHit,
+  type TtsSettings,
 } from "../lib/chat-api";
+import {
+  cancelRecording,
+  msToClock,
+  playSpeech,
+  recordingElapsedMs,
+  startRecording,
+  stopRecording,
+  stopSpeech,
+} from "../lib/voice";
 import { getCachedTranslation, messageCacheKey, setCachedTranslation } from "../lib/translate-cache";
 import WordCardDrawer from "../components/WordCardDrawer";
 import CorrectionCard from "../components/chat/CorrectionCard";
@@ -82,6 +95,15 @@ export default function ChatRoomPage() {
   const [targets, setTargets] = useState<string[]>([]);
   const [allTargets, setAllTargets] = useState<string[]>([]);
   const [targetsDeck, setTargetsDeck] = useState<string>("");
+  // S4 语音状态
+  const [recording, setRecording] = useState(false);
+  const [recMs, setRecMs] = useState(0);
+  const [recBusy, setRecBusy] = useState(false);
+  const [asrReady, setAsrReady] = useState<boolean | null>(null);
+  const [ttsReady, setTtsReady] = useState<boolean | null>(null);
+  const [ttsSettings, setTtsSettings] = useState<TtsSettings>({ voice: "", rate: 1 });
+  const [voiceReply, setVoiceReply] = useState(false);
+  const [speakingIndex, setSpeakingIndex] = useState<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
 
@@ -96,11 +118,37 @@ export default function ChatRoomPage() {
       try {
         const view = await getResources();
         setLlmConfigured(view.llm_configured);
+        setAsrReady(view.asr_ready);
+        setTtsReady(view.tts_ready);
       } catch {
         setLlmConfigured(null);
+        setAsrReady(false);
+        setTtsReady(false);
       }
     })();
+    void (async () => {
+      try {
+        const tts = await getTtsSettings();
+        setTtsSettings({ voice: tts.voice, rate: tts.rate });
+      } catch {
+        /* 语音设置读取失败：使用默认音色 */
+      }
+    })();
+    try {
+      setVoiceReply(localStorage.getItem("chatVoiceReply") === "1");
+    } catch {
+      /* noop */
+    }
   }, []);
+
+  // 录音计时（S4）
+  useEffect(() => {
+    if (!recording) return;
+    const timer = window.setInterval(() => setRecMs(recordingElapsedMs()), 200);
+    return () => window.clearInterval(timer);
+  }, [recording]);
+
+  const online = typeof navigator === "undefined" ? true : navigator.onLine !== false;
 
   // 场景进入：读取目标词（单词复习场景）
   useEffect(() => {
@@ -175,8 +223,11 @@ export default function ChatRoomPage() {
     setError(null);
     setBusy(true);
     setInput("");
+    stopSpeech();
+    setSpeakingIndex(null);
     const userMsg: UiMessage = { role: "user", textEn: text, createdAt: new Date().toISOString() };
     const nextMessages = [...messages, userMsg];
+    const assistantIndex = nextMessages.length;
     setMessages(nextMessages);
     setStreaming("");
     setRefs([]);
@@ -203,13 +254,11 @@ export default function ChatRoomPage() {
           onError: (msg) => setError(msg),
           onDone: (done) => {
             setStreaming("");
-            if (done || full) {
-              setMessages((prev) => {
-                const assistantIndex = prev.length;
-                void runCorrection(assistantIndex, done || full);
-                return [...prev, { role: "assistant", textEn: done || full, createdAt: new Date().toISOString() }];
-              });
-            }
+            const finalText = done || full;
+            if (!finalText) return;
+            setMessages((prev) => [...prev, { role: "assistant", textEn: finalText, createdAt: new Date().toISOString() }]);
+            void runCorrection(assistantIndex, finalText);
+            if (voiceReply) void speakMessage(assistantIndex, finalText);
           },
         }
       );
@@ -228,6 +277,85 @@ export default function ChatRoomPage() {
     abortRef.current?.abort();
     setStreaming("");
   };
+
+  /** S4：播放某条助手消息（edge-tts 合成；再次点击/发送新消息打断） */
+  const speakMessage = async (index: number, text: string) => {
+    if (!ttsReady) {
+      toast("语音合成不可用（需联网，检查 设置→对话）");
+      return;
+    }
+    if (speakingIndex === index) {
+      stopSpeech();
+      setSpeakingIndex(null);
+      return;
+    }
+    stopSpeech();
+    setSpeakingIndex(index);
+    try {
+      const blob = await synthesizeSpeech(text, ttsSettings.voice, ttsSettings.rate);
+      await playSpeech(blob);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "语音合成失败（需联网）");
+    } finally {
+      setSpeakingIndex((cur) => (cur === index ? null : cur));
+    }
+  };
+
+  /** S4：点击 🎤 开始/结束录音 → ASR → 回填输入框（可编辑，不自动发送） */
+  const toggleRecord = async () => {
+    if (recBusy) return;
+    if (recording) {
+      setRecBusy(true);
+      const blob = await stopRecording();
+      setRecording(false);
+      if (!blob) {
+        setRecBusy(false);
+        toast("录音太短，请重试");
+        return;
+      }
+      try {
+        const text = await transcribeAudio(blob);
+        setInput((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text));
+      } catch (err) {
+        toast(err instanceof Error ? err.message : "语音识别失败，请重试");
+      } finally {
+        setRecBusy(false);
+      }
+      return;
+    }
+    const result = await startRecording();
+    if (result.ok) {
+      setRecording(true);
+      setRecMs(0);
+    } else {
+      toast(result.error);
+    }
+  };
+
+  const cancelRecord = () => {
+    cancelRecording();
+    setRecording(false);
+    setRecMs(0);
+  };
+
+  const toggleVoiceReply = () => {
+    setVoiceReply((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("chatVoiceReply", next ? "1" : "0");
+      } catch {
+        /* noop */
+      }
+      return next;
+    });
+  };
+
+  const micDisabled = !online || asrReady === false;
+  const voiceHint = !online
+    ? "离线：语音输入不可用（文字对话不受影响）"
+    : asrReady === false
+      ? "语音识别不可用：请在 设置→模型 配置 ASR 模型目录"
+      : "点击开始录音，再点结束并转写";
 
   const translateMessage = async (index: number, msg: UiMessage) => {
     if (zhVisible[index]) {
@@ -366,12 +494,23 @@ export default function ChatRoomPage() {
                         ★ 纠错
                       </button>
                     )}
-                    <span
-                      title="语音播报将在 S4 语音对话阶段提供"
-                      className="inline-flex cursor-not-allowed items-center gap-0.5 text-muted/60"
+                    <button
+                      type="button"
+                      onClick={() => void speakMessage(index, msg.textEn)}
+                      disabled={ttsReady === false}
+                      title={ttsReady === false ? "语音合成不可用（需联网）" : "语音播报（播放中可再点停止）"}
+                      className={`inline-flex items-center gap-0.5 ${speakingIndex === index ? "text-primary" : "hover:text-primary"} disabled:opacity-50`}
                     >
-                      <Volume2 className="h-3.5 w-3.5" /> 语音
-                    </span>
+                      {speakingIndex === index ? (
+                        <>
+                          <Square className="h-3 w-3" /> 停止
+                        </>
+                      ) : (
+                        <>
+                          <Volume2 className="h-3.5 w-3.5" /> 语音
+                        </>
+                      )}
+                    </button>
                   </>
                 )}
                 <span className="text-[10px] text-muted/70">{new Date(msg.createdAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}</span>
@@ -409,34 +548,70 @@ export default function ChatRoomPage() {
         </div>
       )}
 
-      <div className="flex items-end gap-2">
-        <textarea
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              void send();
-            }
-          }}
-          rows={2}
-          placeholder="输入英文，回车发送（Shift+回车换行）"
-          className="min-h-[44px] flex-1 resize-none rounded-card border border-border bg-surface px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-primary"
-        />
-        {busy ? (
-          <button type="button" onClick={stop} className="flex items-center gap-1 rounded-btn border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">
-            <Square className="h-4 w-4" /> 停止
-          </button>
-        ) : (
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center gap-2 text-xs text-muted">
+          {recording ? (
+            <span className="flex items-center gap-1.5 rounded-btn border border-danger/40 bg-danger/10 px-2 py-1 text-danger">
+              <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-danger" />
+              录音中 <span className="font-mono tabular-nums">{msToClock(recMs)}</span>
+              <button
+                type="button"
+                onClick={cancelRecord}
+                className="ml-1 inline-flex items-center gap-0.5 rounded-btn border border-danger/40 px-2 py-0.5 hover:bg-danger/10"
+              >
+                <X className="h-3 w-3" /> 取消
+              </button>
+            </span>
+          ) : (
+            <label className="flex cursor-pointer items-center gap-1.5">
+              <input type="checkbox" checked={voiceReply} onChange={toggleVoiceReply} className="h-3.5 w-3.5 accent-primary" />
+              语音回复（自动播报）
+            </label>
+          )}
+          {!online && <span className="text-[11px] text-amber-600">离线：语音输入不可用，文字对话不受影响</span>}
+        </div>
+        <div className="flex items-end gap-2">
           <button
             type="button"
-            onClick={() => void send()}
-            disabled={!input.trim()}
-            className="flex items-center gap-1 rounded-btn bg-primary px-4 py-2 text-sm text-primary-fg disabled:opacity-50"
+            onClick={() => void toggleRecord()}
+            disabled={micDisabled || recBusy}
+            title={voiceHint}
+            className={`flex h-[44px] w-11 shrink-0 items-center justify-center rounded-card border transition-colors ${
+              recording
+                ? "border-danger bg-danger/10 text-danger"
+                : "border-border bg-surface text-muted hover:text-text disabled:opacity-50"
+            }`}
           >
-            <Send className="h-4 w-4" /> 发送
+            {recBusy ? <Loader2 className="h-5 w-5 animate-spin" /> : <Mic className="h-5 w-5" />}
           </button>
-        )}
+          <textarea
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                void send();
+              }
+            }}
+            rows={2}
+            placeholder={recBusy ? "识别中…" : "输入英文，回车发送（Shift+回车换行）"}
+            className="min-h-[44px] flex-1 resize-none rounded-card border border-border bg-surface px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-primary"
+          />
+          {busy ? (
+            <button type="button" onClick={stop} className="flex items-center gap-1 rounded-btn border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">
+              <Square className="h-4 w-4" /> 停止
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void send()}
+              disabled={!input.trim()}
+              className="flex items-center gap-1 rounded-btn bg-primary px-4 py-2 text-sm text-primary-fg disabled:opacity-50"
+            >
+              <Send className="h-4 w-4" /> 发送
+            </button>
+          )}
+        </div>
       </div>
 
       {historyOpen && (

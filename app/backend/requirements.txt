@@ -8,3 +8,5 @@ requests>=2.28
 beautifulsoup4>=4.12
 python-multipart>=0.0.9
 openai>=1.30.0
+# S4 语音（TTS 在线合成）
+edge-tts>=6

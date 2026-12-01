@@ -20,7 +20,7 @@ LOG_DIR = BACKEND_DIR / "logs"
 DEFAULT_CONFIG: dict[str, Any] = {
     "app": {
         "name": "Chinese-English Talker",
-        "version": "0.3.0",
+        "version": "0.4.0",
     },
     "server": {
         "host": "127.0.0.1",
@@ -36,7 +36,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "cloud": {"base_url": "", "api_key": "", "model": ""},
         "local": {"base_url": "http://127.0.0.1:8080/v1", "model_dir": "", "model": ""},
     },
-    "tts": {"engine": "edge-tts", "voice": "", "rate": 1.0},
+    "tts": {"engine": "edge-tts", "voice": "en-US-AriaNeural", "rate": 1.0},
     # S2：ASR（faster-whisper）——模型目录引用用户既有资源（不复制入库）
     "asr": {
         "engine": "faster-whisper",

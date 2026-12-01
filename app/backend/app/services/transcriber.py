@@ -131,6 +131,41 @@ def transcribe_file(
         raise
 
 
+_ASR_LOCK = threading.Lock()
+
+
+def _load_short_model(cfg: dict, model_name: str):
+    """S4 短语音模型：CPU int8（不占显存，与 llama.cpp 无 GPU 冲突）。"""
+    key = ("short", model_name, "cpu", "int8", _model_path(cfg, model_name))
+    with _MODEL_LOCK:
+        cached = _MODELS.get(key)
+    if cached is not None:
+        return cached
+
+    os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
+    from faster_whisper import WhisperModel
+
+    model = WhisperModel(_model_path(cfg, model_name), device="cpu", compute_type="int8")
+    with _MODEL_LOCK:
+        _MODELS[key] = model
+    return model
+
+
+def transcribe_short(cfg: dict, path: str | Path, model_name: Optional[str] = None) -> str:
+    """短语音转写（S4 /api/asr）：返回纯文本；CPU int8 + 全局互斥（串行、不占显存）。"""
+    asr = cfg.get("asr", {}) or {}
+    model_name = model_name or str(asr.get("default_model") or "small")
+    _patch_av()
+    with _ASR_LOCK:
+        model = _load_short_model(cfg, model_name)
+        segments, _info = model.transcribe(
+            str(path),
+            language=str(asr.get("language") or "en"),
+            vad_filter=True,
+        )
+        return " ".join((seg.text or "").strip() for seg in segments).strip()
+
+
 def _transcribe_once(cfg, path, model_name, progress_cb, cancel_event):
     asr = cfg.get("asr", {}) or {}
     model = _load_model(cfg, model_name)

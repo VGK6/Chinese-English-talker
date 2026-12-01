@@ -1,4 +1,4 @@
-﻿# Chinese-English Talker · 使用说明（S3 · 单词 + 听力 + 对话）
+# Chinese-English Talker · 使用说明（S4 · 单词 + 听力 + 对话 + 语音）
 
 > 阶段：S0 底座 → S1 单词模块 → S2 听力模块 → S1.5 三环节（错题本）→ **S3 对话文字（模型资源管理）** · 应用版本 0.3.0 · 契约 V0.2.0
 > 本文件说明环境准备、启动/停止、功能入口、自测清单与常见问题。完整阶段记录见 `WorkLog/Logs/`。
@@ -87,9 +87,9 @@ S2 起支持手机浏览器（同一 Wi-Fi/热点）访问：
 | 片段库 | `/listening/clips` | 片段卡片 + 简化思维导图（PC 端） |
 | 下载页 | `/listening/download` | 多源搜索（CET通/Internet Archive/DuckDuckGo）、下载队列（PC 端） |
 | 对话（S3） | `/chat` | 6 场景（六级口语/考研复试/日常口语/旅行生活/学术讨论/单词复习）、最近会话、翻译练习入口（PC 端） |
-| 对话房间 | `/chat/:scene` | SSE 流式对话、[显示中文]、[纠错 ★]、[翻译此句]、目标词高亮与计数、[换一批]、历史会话（PC） |
+| 对话房间 | `/chat/:scene` | SSE 流式对话、[显示中文]、[纠错 ★]、[翻译此句]、目标词高亮与计数、[换一批]、历史会话；**🎤 点击录音 → ASR 回填（可编辑）**、**语音回复开关（自动播报）/ 每条消息 🔊 重听**（S4，PC/手机同构） |
 | 翻译练习 | `/chat/translate` | 中→英 / 英→中、四级/六级/考研、内置题库 + [AI 换题]、批改（得分/错误点/参考译文/考点） |
-| 设置 | `/settings` | 外观 / 学习 / 对话（上下文轮数）/ **模型**（PC：LLM 三来源、llama.cpp 启停、Ollama 检测、ASR 目录）/ 数据（导入导出、清除学习数据、存储持久化状态与备份提醒） |
+| 设置 | `/settings` | 外观 / 学习 / 对话（上下文轮数 + **语音 TTS：音色/语速**，PC）/ **模型**（PC：LLM 三来源、llama.cpp 启停、Ollama 检测、ASR 目录）/ 数据（导入导出、清除学习数据、存储持久化状态与备份提醒） |
 
 > 手机端（<768px 响应式）：单词、听力（素材库导入/精听/听写）、设置；下载/转写/片段库/导出/对话/模型提示"PC 端可用"。
 
@@ -108,8 +108,9 @@ S2 起支持手机浏览器（同一 Wi-Fi/热点）访问：
 11. 翻译练习：选方向/难度 → 输入译文 → [提交批改] → 得分/错误点/参考译文/考点；[重做]/[下一题]/[AI 换题]；**拒答/未翻译/与原文无关会判 0~10 分并标「未完成翻译」**（服务端兜底，LLM 给高分也不会被采纳）；
 12. 设置→模型（PC）：来源三选（云端 API / llama.cpp / Ollama）；llama.cpp 填引擎路径与模型（[自动探测]/[扫描]）→ [启动服务]（状态●运行中/PID）→ 对话可连通 → [停止服务] 端口释放；Ollama [检测] 拉模型；ASR 模型目录 [扫描] 切换；[保存] 写 `config.json` `resources.*`；[恢复默认] 清空路径；
 13. RAG：对话中命中素材字幕时顶部显示「引用素材：…」（素材需已转写）；
-14. 构建：`cd app\frontend && npm run typecheck && npx vitest run && npm run build`；
-    后端：`cd app\backend && .\.venv\Scripts\python.exe -m compileall -q app tests && .\.venv\Scripts\python.exe -X utf8 tests\test_s0_checks.py`（S2/S3 另有 `tests/test_s2_*.py`、`test_s3_*.py`、`verify_s2_api.py`、`verify_s3_api.py`）。
+14. 语音（S4）：对话页点击 🎤 → 变红+计时 → 再点结束 → 识别中 → 文本回填输入框（可编辑，不自动发送）；[取消] 丢弃；语音回复开关开启后助手回复自动播报（可打断）；每条消息 🔊 重听（播放中显示「停止」）；设置→对话（PC）切换音色/语速 → [保存] → 下次播报生效；断网或未配置 ASR 模型目录时 🎤 置灰并提示，文字对话不受影响；
+15. 构建：`cd app\frontend && npm run typecheck && npx vitest run && npm run build`；
+    后端：`cd app\backend && .\.venv\Scripts\python.exe -m compileall -q app tests && .\.venv\Scripts\python.exe -X utf8 tests\test_s0_checks.py`（S2/S3/S4 另有 `tests/test_s2_*.py`、`test_s3_*.py`、`verify_s2_api.py`、`verify_s3_api.py`、`verify_s4_api.py`）。
 
 ## 7. 常见问题
 
@@ -123,6 +124,8 @@ S2 起支持手机浏览器（同一 Wi-Fi/热点）访问：
 | 精听无字幕 | 素材未转写：回素材库点 [转写]（PC 端） |
 | 修改前端端口后接口跨域 | 同步修改 `app/backend/config.json` 的 `server.cors_origins`（T01-02） |
 | 下载失败 | 该源网络不可达或链接失效：换数据源/稍后重试；失败会保留原始网页链接 |
+| 录音无反应/提示"未识别到语音" | 确认浏览器允许麦克风（地址栏 🔒 图标 → 麦克风），点击录音后正常说话再点结束；ASR 模型目录在 设置→模型 配置 |
+| 语音播报无声音 | edge-tts 需联网；检查系统音量与浏览器未静音；设置→对话 可换音色/语速 |
 
 ## 8. 数据与隐私
 
@@ -151,8 +154,10 @@ S2 起支持手机浏览器（同一 Wi-Fi/热点）访问：
 
 ## 9. 契约与版本
 
-- 契约版本：`app/shared/contracts/version.json`（V0.1.0，未变）；
+- 契约版本：`app/shared/contracts/version.json`（**V0.2.0**，未变；S4 新增 /api/asr、/api/tts、/api/tts/voices、/api/settings/tts 属新增接口，数据契约不变）；
+- 应用版本：**0.4.0**（`main.py APP_VERSION` / `app/__init__.py` / `config.py` / `package.json` / `version.json`）；
 - 字段权威：`app/shared/contracts/contract.md`（Transcript/Line/Word、WordRecord、Card、ReviewLog、Deck、MaterialManifest、Message）。
+- 语音（S4）：TTS 用 edge-tts 在线合成（`config.json` `tts.voice/rate`，默认 `en-US-AriaNeural`/1.0）；ASR 短语音（`/api/asr`）固定 **CPU int8**（8GB 显存与 llama.cpp 不冲突，全局串行）；S2 长转写仍按 `asr.device` 走 GPU。
 
 
 

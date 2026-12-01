@@ -40,16 +40,28 @@ def _masked_resources(cfg: dict[str, Any]) -> dict[str, Any]:
     return res
 
 
-def _status_view(cfg: dict[str, Any]) -> dict[str, Any]:
-    from ..services import llm
-
+def _asr_ready(cfg: dict[str, Any]) -> bool:
+    """ASR 可用性：resources.asr_model_dir 存在，或旧版 asr.models 默认模型目录存在。"""
     res = app_config.resources(cfg)
     asr_dir = str(res.get("asr_model_dir") or "").strip()
+    if asr_dir and Path(asr_dir).exists():
+        return True
+    asr = cfg.get("asr") or {}
+    models = asr.get("models") or {}
+    default = str(res.get("asr_model") or asr.get("default_model") or "small")
+    legacy = str(models.get(default) or "").strip()
+    return bool(legacy) and Path(legacy).exists()
+
+
+def _status_view(cfg: dict[str, Any]) -> dict[str, Any]:
+    from ..services import llm, tts
+
     return {
         "resources": _masked_resources(cfg),
         "llm_configured": llm.is_configured(cfg),
         "llama": llama_server.status(cfg),
-        "asr_ready": bool(asr_dir) and Path(asr_dir).exists(),
+        "asr_ready": _asr_ready(cfg),
+        "tts_ready": tts.is_available(),
     }
 
 

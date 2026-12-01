@@ -17,6 +17,8 @@ import Modal from "../components/Modal";
 import ConfirmDialog from "../components/ConfirmDialog";
 import ModelSettingsSection from "../components/ModelSettingsSection";
 import { toast } from "../components/Toast";
+import { getTtsSettings, listTtsVoices, saveTtsSettings, type TtsVoice } from "../lib/chat-api";
+import { percentFromVoiceRate, voiceRateFromPercent } from "../lib/voice";
 
 const MODE_LABELS: Record<ThemeMode, string> = {
   system: "跟随系统",
@@ -26,7 +28,7 @@ const MODE_LABELS: Record<ThemeMode, string> = {
 
 const MODE_ORDER: ThemeMode[] = ["system", "light", "dark"];
 
-/** 设置页：外观（S0）+ 学习 / 数据（S1）+ 对话 / 模型（S3，蓝图 §七、§4.5、§7.2） */
+/** 设置页：外观（S0）+ 学习 / 数据（S1）+ 对话 / 模型（S3）+ 语音 TTS（S4，蓝图 §七、§4.5、§7.2、§6.4） */
 export default function SettingsPage() {
   const { mode, setMode } = useTheme();
   const isMobile = useIsMobile();
@@ -36,6 +38,12 @@ export default function SettingsPage() {
   const [reviewLimit, setReviewLimit] = useState("");
   const [chatRounds, setChatRounds] = useState("10");
   const [chatRoundsDirty, setChatRoundsDirty] = useState(false);
+  // S4 语音（TTS）
+  const [ttsVoices, setTtsVoices] = useState<TtsVoice[]>([]);
+  const [ttsVoice, setTtsVoice] = useState("en-US-AriaNeural");
+  const [ttsRatePct, setTtsRatePct] = useState(0);
+  const [ttsDirty, setTtsDirty] = useState(false);
+  const [ttsSaving, setTtsSaving] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [importing, setImporting] = useState(false);
   const [importData, setImportData] = useState<{ file: ExportFile; plan: MergePlan; fileName: string } | null>(null);
@@ -45,6 +53,47 @@ export default function SettingsPage() {
   const [persist, setPersist] = useState<PersistStatus | null>(null);
   const [markers, setMarkers] = useState(getMarkers());
   const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    void (async () => {
+      const s = await getLearningSettings();
+      setLearning(s);
+      setNewTarget(String(s.dailyNewTarget));
+      setReviewLimit(String(s.dailyReviewLimit));
+      setChatRounds(String(await getSetting<number>("chatContextRounds", 10)));
+      setPersist(await getPersistStatus());
+    })();
+  }, []);
+
+  // S4：TTS 音色/语速（后端 tts.*）
+  useEffect(() => {
+    if (isMobile) return;
+    void (async () => {
+      try {
+        const [voices, tts] = await Promise.all([listTtsVoices("en-US"), getTtsSettings()]);
+        setTtsVoices(voices.voices);
+        setTtsVoice(tts.voice || voices.default);
+        setTtsRatePct(percentFromVoiceRate(tts.rate));
+      } catch {
+        /* 后端不可用：保持默认 */
+      }
+    })();
+  }, [isMobile]);
+
+  const saveTts = async () => {
+    setTtsSaving(true);
+    try {
+      const res = await saveTtsSettings(ttsVoice, voiceRateFromPercent(ttsRatePct));
+      setTtsVoice(res.voice);
+      setTtsRatePct(percentFromVoiceRate(res.rate));
+      setTtsDirty(false);
+      toast("已保存，下次播报生效");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "保存失败");
+    } finally {
+      setTtsSaving(false);
+    }
+  };
 
   useEffect(() => {
     void (async () => {
@@ -189,7 +238,7 @@ export default function SettingsPage() {
       <section className="rounded-card border border-border bg-surface p-4">
         <h2 className="text-sm font-medium">对话（PC）</h2>
         <p className="mt-1 text-xs text-muted">
-          聊天模型与语音能力在「模型」分区配置；TTS 音色/语速将在 S4 语音对话阶段提供。
+          聊天模型与语音能力在「模型」分区配置；TTS 播报音色/语速见下方「语音（TTS）」。
         </p>
         <div className="mt-3 flex flex-wrap items-end gap-3 text-sm">
           <label className="block">
@@ -226,6 +275,61 @@ export default function SettingsPage() {
           </button>
           <span className="text-xs text-muted">对话发送时附带最近 N 轮上下文</span>
         </div>
+
+        {!isMobile ? (
+          <div className="mt-4 border-t border-border pt-3">
+            <p className="text-xs font-medium">语音（TTS · edge-tts 在线）</p>
+            <div className="mt-2 flex flex-wrap items-end gap-3 text-sm">
+              <label className="block">
+                音色
+                <select
+                  value={ttsVoice}
+                  onChange={(e) => {
+                    setTtsVoice(e.target.value);
+                    setTtsDirty(true);
+                  }}
+                  className="mt-1 rounded-btn border border-border bg-bg px-2 py-1.5 text-sm"
+                >
+                  {ttsVoices.map((v) => (
+                    <option key={v.name} value={v.name}>
+                      {v.label}
+                    </option>
+                  ))}
+                  {ttsVoices.length === 0 && <option value={ttsVoice}>{ttsVoice}</option>}
+                </select>
+              </label>
+              <label className="block">
+                语速（-50%~+50%）
+                <div className="mt-1 flex items-center gap-2">
+                  <input
+                    type="range"
+                    min={-50}
+                    max={50}
+                    step={10}
+                    value={ttsRatePct}
+                    onChange={(e) => {
+                      setTtsRatePct(Number(e.target.value));
+                      setTtsDirty(true);
+                    }}
+                    className="w-40 accent-primary"
+                  />
+                  <span className="w-12 text-xs text-muted">{ttsRatePct > 0 ? `+${ttsRatePct}` : ttsRatePct}%</span>
+                </div>
+              </label>
+              <button
+                type="button"
+                onClick={() => void saveTts()}
+                disabled={!ttsDirty || ttsSaving}
+                className="rounded-btn bg-primary px-3 py-1.5 text-primary-fg disabled:opacity-50"
+              >
+                {ttsSaving ? "保存中…" : "保存"}
+              </button>
+            </div>
+            <p className="mt-2 text-[11px] text-muted">保存后下次播报生效；断网时语音合成自动降级为文字。</p>
+          </div>
+        ) : (
+          <p className="mt-2 text-[11px] text-muted">TTS 音色/语速设置仅 PC 端提供（手机端使用默认音色）。</p>
+        )}
       </section>
 
       {!isMobile && <ModelSettingsSection />}

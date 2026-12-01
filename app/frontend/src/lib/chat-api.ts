@@ -70,6 +70,8 @@ export interface ResourcesView {
   llm_configured: boolean;
   llama: LlamaStatus;
   asr_ready: boolean;
+  /** S4：edge-tts 可导入（🔊 可用性） */
+  tts_ready: boolean;
 }
 
 export interface PracticeQuestion {
@@ -274,4 +276,66 @@ export async function ollamaModels(baseUrl?: string): Promise<{ ok: boolean; mod
 
 export async function openFolder(path: string): Promise<{ ok: boolean }> {
   return request("/api/models/open_folder", jsonInit({ path }));
+}
+
+// —— S4 语音（T4.1/T4.2/T4.6）——
+
+export interface TtsVoice {
+  name: string;
+  label: string;
+  default?: boolean;
+}
+
+export interface TtsSettings {
+  voice: string;
+  rate: number;
+  default_voice?: string;
+}
+
+/** 音色列表（后端静态表，不联网） */
+export async function listTtsVoices(lang = "en-US"): Promise<{ voices: TtsVoice[]; default: string }> {
+  return request(`/api/tts/voices?lang=${encodeURIComponent(lang)}`);
+}
+
+export async function getTtsSettings(): Promise<TtsSettings> {
+  return request("/api/settings/tts");
+}
+
+export async function saveTtsSettings(voice: string, rate: number): Promise<TtsSettings & { ok: true }> {
+  return request("/api/settings/tts", jsonInit({ voice, rate }));
+}
+
+/** 上传短录音（webm/wav…）→ 转写文本；失败抛中文错误 */
+export async function transcribeAudio(blob: Blob): Promise<string> {
+  const form = new FormData();
+  form.append("audio_file", blob, "recording.webm");
+  const res = await fetch("/api/asr", { method: "POST", body: form });
+  if (!res.ok) {
+    let detail = `HTTP ${res.status}`;
+    try {
+      const body = (await res.json()) as { detail?: string };
+      if (body.detail) detail = body.detail;
+    } catch {
+      /* noop */
+    }
+    throw new Error(detail);
+  }
+  const data = (await res.json()) as { text?: string };
+  return String(data.text ?? "").trim();
+}
+
+/** edge-tts 合成 mp3 Blob（失败抛中文错误，调用方静默降级） */
+export async function synthesizeSpeech(text: string, voice: string, rate: number): Promise<Blob> {
+  const res = await fetch("/api/tts", jsonInit({ text, voice, rate }));
+  if (!res.ok) {
+    let detail = `HTTP ${res.status}`;
+    try {
+      const body = (await res.json()) as { detail?: string };
+      if (body.detail) detail = body.detail;
+    } catch {
+      /* noop */
+    }
+    throw new Error(detail);
+  }
+  return res.blob();
 }

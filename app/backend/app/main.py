@@ -15,11 +15,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from . import config as app_config
 from .db import DB_PATH, init_db
 from .logging import setup_logging
-from .routers import align, chat, clips, correct, cut, download, materials, models, rag, search, transcribe, translate
+from .routers import align, asr, chat, clips, correct, cut, download, materials, models, rag, search, transcribe, translate, tts
 from .services import llama_server
 
 APP_NAME = "Chinese-English Talker"
-APP_VERSION = "0.3.0"
+APP_VERSION = "0.4.0"
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +51,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for _module in (transcribe, align, cut, clips, materials, search, download, translate, chat, correct, rag, models):
+for _module in (transcribe, align, cut, clips, materials, search, download, translate, chat, correct, rag, models, asr, tts):
     app.include_router(_module.router, prefix="/api")
 
 
