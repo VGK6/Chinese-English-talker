@@ -1,6 +1,6 @@
-# Chinese-English Talker · 使用说明（S1.5 · 单词三环节 + 听力）
+﻿# Chinese-English Talker · 使用说明（S3 · 单词 + 听力 + 对话）
 
-> 阶段：S0 底座 → S1 单词模块 → S2 听力模块 → **S1.5 单词三环节（错题本）** · 应用版本 0.2.0 · 契约 V0.2.0
+> 阶段：S0 底座 → S1 单词模块 → S2 听力模块 → S1.5 三环节（错题本）→ **S3 对话文字（模型资源管理）** · 应用版本 0.3.0 · 契约 V0.2.0
 > 本文件说明环境准备、启动/停止、功能入口、自测清单与常见问题。完整阶段记录见 `WorkLog/Logs/`。
 
 ## 1. 目录结构
@@ -86,9 +86,12 @@ S2 起支持手机浏览器（同一 Wi-Fi/热点）访问：
 | 听写 | `/listening/dictation/:id` | 逐句听写、✓✗~+ 判定标色、计分、显示答案、进度记录（本机） |
 | 片段库 | `/listening/clips` | 片段卡片 + 简化思维导图（PC 端） |
 | 下载页 | `/listening/download` | 多源搜索（CET通/Internet Archive/DuckDuckGo）、下载队列（PC 端） |
-| 设置 | `/settings` | 外观 / 学习 / 数据（导入导出、清除学习数据、存储持久化状态与备份提醒） |
+| 对话（S3） | `/chat` | 6 场景（六级口语/考研复试/日常口语/旅行生活/学术讨论/单词复习）、最近会话、翻译练习入口（PC 端） |
+| 对话房间 | `/chat/:scene` | SSE 流式对话、[显示中文]、[纠错 ★]、[翻译此句]、目标词高亮与计数、[换一批]、历史会话（PC） |
+| 翻译练习 | `/chat/translate` | 中→英 / 英→中、四级/六级/考研、内置题库 + [AI 换题]、批改（得分/错误点/参考译文/考点） |
+| 设置 | `/settings` | 外观 / 学习 / 对话（上下文轮数）/ **模型**（PC：LLM 三来源、llama.cpp 启停、Ollama 检测、ASR 目录）/ 数据（导入导出、清除学习数据、存储持久化状态与备份提醒） |
 
-> 手机端（<768px 响应式）：单词、听力（素材库导入/精听/听写）、设置；下载/转写/片段库/导出提示"PC 端可用"。
+> 手机端（<768px 响应式）：单词、听力（素材库导入/精听/听写）、设置；下载/转写/片段库/导出/对话/模型提示"PC 端可用"。
 
 ## 6. 自测清单
 
@@ -101,8 +104,12 @@ S2 起支持手机浏览器（同一 Wi-Fi/热点）访问：
 7. 片段库：卡片播放/删除、简化导图节点播放；
 8. 下载页：搜索 → 下载 → 进度 → 完成自动入素材库（网络源可达性依你的网络）；
 9. 素材包：素材卡 [导出] → zip；[导入素材包] 同 zip → 提示已存在跳过；
-10. 构建：`cd app\frontend && npm run typecheck && npx vitest run && npm run build`；
-    后端：`cd app\backend && .\.venv\Scripts\python.exe -m compileall -q app tests && .\.venv\Scripts\python.exe tests\test_s0_checks.py`（S2 另有 `tests/test_s2_*.py`）。
+10. 对话（S3）：`/chat` 6 场景卡片 → 进入场景 → 输入英文回车发送 → 逐字流式回复；[显示中文]/[翻译此句]（按消息缓存）、[纠错 ★]（异步卡片，可加入词书）；单词复习场景：选词书 → 目标词高亮 + 「本轮用到 X/N」+ [换一批]；
+11. 翻译练习：选方向/难度 → 输入译文 → [提交批改] → 得分/错误点/参考译文/考点；[重做]/[下一题]/[AI 换题]；
+12. 设置→模型（PC）：来源三选（云端 API / llama.cpp / Ollama）；llama.cpp 填引擎路径与模型（[自动探测]/[扫描]）→ [启动服务]（状态●运行中/PID）→ 对话可连通 → [停止服务] 端口释放；Ollama [检测] 拉模型；ASR 模型目录 [扫描] 切换；[保存] 写 `config.json` `resources.*`；[恢复默认] 清空路径；
+13. RAG：对话中命中素材字幕时顶部显示「引用素材：…」（素材需已转写）；
+14. 构建：`cd app\frontend && npm run typecheck && npx vitest run && npm run build`；
+    后端：`cd app\backend && .\.venv\Scripts\python.exe -m compileall -q app tests && .\.venv\Scripts\python.exe -X utf8 tests\test_s0_checks.py`（S2/S3 另有 `tests/test_s2_*.py`、`test_s3_*.py`、`verify_s2_api.py`、`verify_s3_api.py`）。
 
 ## 7. 常见问题
 
@@ -122,7 +129,8 @@ S2 起支持手机浏览器（同一 Wi-Fi/热点）访问：
 - 学习数据（词卡/日志/队列/听写进度/错题本）存浏览器 IndexedDB（本机，离线可用）；导出/导入在 设置→数据；
 - **记录可靠性（S1.5 T1.5-9）**：单词评分与日志同一事务写入；清除全部学习数据/删除词书同时清学习队列与错题本；听写**提交/显示答案即保存**（返回/刷新不丢，本次成绩可复盘，进行中刷新有提示）；删除素材同步清本机听写进度（同 id 重导入进度校验失效）；转写任务完成态不再跨会话残留；
 - 听力素材/片段/转写/下载存 `app/backend/library/`（不入 git；可随时删除）；
-- LLM/翻译需在 `backend/config.json` 配置（设置页对话分区由 S3 接入）；未配置时翻译接口返回明确错误。
+- **对话（S3）**：对话历史存 `app/backend/data/app.db`（SQLite：conversations/messages）；RAG 索引来自素材字幕（FTS5，自动增量）；LLM/ASR 资源路径存 `backend/config.json` 的 `resources.*`（**打包分发默认空值**，首次使用在 设置→模型 自动探测/手动选择；`api_key` 仅存后端、前端只显示掩码）；
+- LLM 未配置时对话/纠错/翻译接口返回明确错误（对话页横幅提示并链到 设置→模型）；llama.cpp 服务由后端启动并由退出/lifespan 清理，无孤儿进程。
 
 ## 8.1 数据安全与备份（S2.5b）
 
@@ -145,4 +153,5 @@ S2 起支持手机浏览器（同一 Wi-Fi/热点）访问：
 
 - 契约版本：`app/shared/contracts/version.json`（V0.1.0，未变）；
 - 字段权威：`app/shared/contracts/contract.md`（Transcript/Line/Word、WordRecord、Card、ReviewLog、Deck、MaterialManifest、Message）。
+
 

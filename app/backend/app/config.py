@@ -20,7 +20,7 @@ LOG_DIR = BACKEND_DIR / "logs"
 DEFAULT_CONFIG: dict[str, Any] = {
     "app": {
         "name": "Chinese-English Talker",
-        "version": "0.2.0",
+        "version": "0.3.0",
     },
     "server": {
         "host": "127.0.0.1",
@@ -65,7 +65,79 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
     # 空 = 使用 imageio-ffmpeg 自带二进制（venv 内，无 out-resources 依赖）
     "ffmpeg": {"path": ""},
+    # S3（契约 E）：模型资源动态管理——打包分发默认空值，用户首次使用自动探测/手动选择
+    "resources": {
+        "llm_source": "cloud",
+        "cloud": {
+            "base_url": "https://api.deepseek.com/v1",
+            "api_key": "",
+            "model": "deepseek-chat",
+        },
+        "llama_cpp_path": "",
+        "llm_model_dir": "",
+        "llm_model": "",
+        "llama_server_port": 8080,
+        "ollama_base_url": "http://127.0.0.1:11434",
+        "ollama_model": "",
+        "asr_model_dir": "",
+        "asr_model": "small",
+    },
 }
+
+
+LLM_SOURCES = ("cloud", "llamacpp", "ollama")
+
+
+def resources(cfg: dict[str, Any]) -> dict[str, Any]:
+    """resources.* 命名空间（S3；缺失时返回空 dict，旧配置可安全降级）。"""
+    value = cfg.get("resources")
+    return value if isinstance(value, dict) else {}
+
+
+def _legacy_llm_source(cfg: dict[str, Any]) -> str:
+    """旧版 llm.source（cloud/local）映射到 S3 三来源。"""
+    llm = cfg.get("llm") or {}
+    source = str(llm.get("source") or "cloud")
+    return "llamacpp" if source == "local" else "cloud"
+
+
+def llm_source(cfg: dict[str, Any]) -> str:
+    """当前 LLM 来源：resources.llm_source 优先，旧版 llm.source 回落。"""
+    source = str(resources(cfg).get("llm_source") or "").strip()
+    return source if source in LLM_SOURCES else _legacy_llm_source(cfg)
+
+
+def resolve_llm(cfg: dict[str, Any]) -> dict[str, Any]:
+    """解析当前生效的 LLM 连接参数：{source, base_url, api_key, model}。
+
+    - cloud：resources.cloud（未配置时回落旧 llm.cloud）
+    - llamacpp：OpenAI 兼容 http://127.0.0.1:<llama_server_port>/v1（未配置端口回落旧 llm.local.base_url）
+    - ollama：<ollama_base_url>/v1
+    """
+    res = resources(cfg)
+    legacy = cfg.get("llm") or {}
+    source = llm_source(cfg)
+    if source == "llamacpp":
+        port = int(res.get("llama_server_port") or 8080)
+        base = str(res.get("base_url") or "").strip() or f"http://127.0.0.1:{port}/v1"
+        model = str(res.get("llm_model") or legacy.get("local", {}).get("model") or "").strip()
+        return {"source": source, "base_url": base, "api_key": "", "model": model}
+    if source == "ollama":
+        base = str(res.get("ollama_base_url") or "http://127.0.0.1:11434").rstrip("/")
+        return {
+            "source": source,
+            "base_url": f"{base}/v1",
+            "api_key": "",
+            "model": str(res.get("ollama_model") or "").strip(),
+        }
+    cloud = res.get("cloud") if isinstance(res.get("cloud"), dict) else {}
+    cloud = {**((legacy.get("cloud") or {})), **cloud}
+    return {
+        "source": "cloud",
+        "base_url": str(cloud.get("base_url") or "").strip(),
+        "api_key": str(cloud.get("api_key") or "").strip(),
+        "model": str(cloud.get("model") or "").strip(),
+    }
 
 
 def _deep_merge(base: dict, override: dict) -> dict:

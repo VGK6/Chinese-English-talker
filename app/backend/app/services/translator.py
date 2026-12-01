@@ -1,10 +1,10 @@
-"""翻译（OpenAI 兼容接口）：云端 API 与本地模型（llama.cpp / Ollama 等），译文缓存落盘（S2 复用）。"""
+"""翻译（OpenAI 兼容接口）：云端 API 与本地模型（llama.cpp / Ollama），译文缓存落盘（S2 复用；S3 统一来源解析）。"""
 from __future__ import annotations
 
 import json
 from typing import Optional
 
-from ..config import DATA_DIR
+from ..config import DATA_DIR, resolve_llm
 
 _CACHE_PATH = DATA_DIR / "translation_cache.json"
 _DELIM = "|||"
@@ -34,44 +34,25 @@ class Translator:
             pass
 
     def source(self) -> str:
-        return str((self.cfg.get("llm", {}) or {}).get("source", "cloud"))
+        return str(resolve_llm(self.cfg).get("source") or "cloud")
 
     def _active(self) -> dict:
-        llm = self.cfg.get("llm", {}) or {}
-        return (llm.get("local", {}) or {}) if self.source() == "local" else (llm.get("cloud", {}) or {})
+        return resolve_llm(self.cfg)
 
     def is_configured(self) -> bool:
         active = self._active()
-        if self.source() == "local":
-            return bool(active.get("base_url")) and bool(active.get("model"))
-        return bool(active.get("api_key")) and bool(active.get("model"))
+        if self.source() == "cloud":
+            return bool(active.get("api_key")) and bool(active.get("model"))
+        return bool(active.get("base_url")) and bool(active.get("model"))
 
     def _get_client(self):
-        active = self._active()
-        key = (active.get("base_url"), active.get("api_key"))
-        if self._client is None or self._client_key != key:
-            from openai import OpenAI
-
-            http_client = None
-            try:  # 本地模型走直连，避免系统代理干扰；云端保留系统代理
-                import httpx
-
-                http_client = httpx.Client(trust_env=self.source() != "local")
-            except Exception:  # noqa: BLE001
-                http_client = None
-            self._client = OpenAI(
-                api_key=active.get("api_key") or "local",
-                base_url=active.get("base_url") or None,
-                http_client=http_client,
-            )
-            self._client_key = key
-        return self._client
+        return None
 
     def translate(self, lines: list[str]) -> list[str]:
         """把英文句子列表翻译成中文，返回等长列表。"""
         if not self.is_configured():
             raise RuntimeError(
-                "未配置翻译 LLM：请先在 设置→对话 填写云端 API Key 或本地模型地址/模型名"
+                "未配置翻译 LLM：请先在 设置→模型 填写云端 API Key 或本地模型地址/模型名"
             )
         results: list[Optional[str]] = [self._cache.get(ln.strip()) for ln in lines]
         missing = [(i, lines[i].strip()) for i, r in enumerate(results) if r is None]
@@ -84,9 +65,8 @@ class Translator:
         return [r or "" for r in results]
 
     def _batch_translate(self, texts: list[str]) -> list[str]:
-        active = self._active()
-        model = active.get("model", "")
-        client = self._get_client()
+        from . import llm as llm_service
+
         prompt = (
             "Translate each English line below into natural, concise Chinese. "
             "Output ONLY the translations, one per line, in the same order, "
@@ -94,25 +74,21 @@ class Translator:
             "other text.\n\n" + "\n".join(texts)
         )
         try:
-            resp = client.chat.completions.create(
-                model=model,
-                messages=[{"role": "user", "content": prompt}],
-                temperature=0.2,
-            )
-            content = resp.choices[0].message.content or ""
+            content = llm_service.chat_once(self.cfg, [{"role": "user", "content": prompt}], temperature=0.2, timeout=90.0)
             parts = [p.strip() for p in content.split(_DELIM)]
             if len(parts) == len(texts):
                 return parts
         except Exception:  # noqa: BLE001
             pass
-        return [self._translate_one(t, model, client) for t in texts]
+        return [self._translate_one(t) for t in texts]
 
-    def _translate_one(self, text: str, model: str, client) -> str:
-        resp = client.chat.completions.create(
-            model=model,
-            messages=[{"role": "user",
-                       "content": "Translate this English sentence into "
-                                  f"natural Chinese. Output only the Chinese: {text}"}],
+    def _translate_one(self, text: str) -> str:
+        from . import llm as llm_service
+
+        content = llm_service.chat_once(
+            self.cfg,
+            [{"role": "user", "content": "Translate this English sentence into natural Chinese. Output only the Chinese: " + text}],
             temperature=0.2,
+            timeout=60.0,
         )
-        return (resp.choices[0].message.content or "").strip()
+        return content.strip()

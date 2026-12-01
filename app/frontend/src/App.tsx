@@ -7,6 +7,8 @@ import AppShell from "./layout/AppShell";
 import { initDatabaseIfNeeded } from "./lib/dict";
 import { requestPersistentStorage } from "./lib/data-guard";
 import ChatPage from "./pages/ChatPage";
+import ChatRoomPage from "./pages/ChatRoomPage";
+import TranslatePracticePage from "./pages/TranslatePracticePage";
 import ClipsPage from "./pages/ClipsPage";
 import DictationPage from "./pages/DictationPage";
 import DownloadPage from "./pages/DownloadPage";
@@ -89,6 +91,8 @@ export default function App() {
               <Route path="/listening/clips" element={<ClipsPage />} />
               <Route path="/listening/download" element={<DownloadPage />} />
               <Route path="/chat" element={<ChatPage />} />
+              <Route path="/chat/translate" element={<TranslatePracticePage />} />
+              <Route path="/chat/:scene" element={<ChatRoomPage />} />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="*" element={<NotFoundPage />} />
             </Route>

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useTheme, type ThemeMode } from "../hooks/useTheme";
+import { useIsMobile } from "../hooks/useIsMobile";
 import { db } from "../lib/db";
-import { getLearningSettings, saveLearningSettings, type LearningSettings } from "../lib/settings";
+import { getSetting, getLearningSettings, saveLearningSettings, setSetting, type LearningSettings } from "../lib/settings";
 import { applyImport, downloadExport, buildExportFile, hasSnapshot, previewImport, restoreSnapshot } from "../lib/export-import";
 import type { ExportFile, MergePlan } from "../lib/merge";
 import { clearAllLearning } from "../lib/decks";
@@ -14,6 +15,7 @@ import {
 } from "../lib/data-guard";
 import Modal from "../components/Modal";
 import ConfirmDialog from "../components/ConfirmDialog";
+import ModelSettingsSection from "../components/ModelSettingsSection";
 import { toast } from "../components/Toast";
 
 const MODE_LABELS: Record<ThemeMode, string> = {
@@ -24,13 +26,16 @@ const MODE_LABELS: Record<ThemeMode, string> = {
 
 const MODE_ORDER: ThemeMode[] = ["system", "light", "dark"];
 
-/** 设置页：外观（S0）+ 学习 / 数据（S1，蓝图 §七、§4.5） */
+/** 设置页：外观（S0）+ 学习 / 数据（S1）+ 对话 / 模型（S3，蓝图 §七、§4.5、§7.2） */
 export default function SettingsPage() {
   const { mode, setMode } = useTheme();
+  const isMobile = useIsMobile();
   const [learning, setLearning] = useState<LearningSettings | null>(null);
   const [saving, setSaving] = useState(false);
   const [newTarget, setNewTarget] = useState("");
   const [reviewLimit, setReviewLimit] = useState("");
+  const [chatRounds, setChatRounds] = useState("10");
+  const [chatRoundsDirty, setChatRoundsDirty] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [importing, setImporting] = useState(false);
   const [importData, setImportData] = useState<{ file: ExportFile; plan: MergePlan; fileName: string } | null>(null);
@@ -47,6 +52,7 @@ export default function SettingsPage() {
       setLearning(s);
       setNewTarget(String(s.dailyNewTarget));
       setReviewLimit(String(s.dailyReviewLimit));
+      setChatRounds(String(await getSetting<number>("chatContextRounds", 10)));
       setPersist(await getPersistStatus());
     })();
   }, []);
@@ -118,7 +124,7 @@ export default function SettingsPage() {
     <section className="flex flex-col gap-4">
       <header>
         <h1 className="text-xl font-semibold md:text-2xl">设置</h1>
-        <p className="mt-1 text-sm text-muted">外观 · 学习 · 数据（听力/对话分区由后续窗口实现）</p>
+        <p className="mt-1 text-sm text-muted">外观 · 学习 · 对话 · 模型（PC）· 数据</p>
       </header>
 
       <section className="rounded-card border border-border bg-surface p-4">
@@ -179,6 +185,50 @@ export default function SettingsPage() {
           <span className="text-xs text-muted">学习模式：闪卡自评（一期固定）</span>
         </div>
       </section>
+
+      <section className="rounded-card border border-border bg-surface p-4">
+        <h2 className="text-sm font-medium">对话（PC）</h2>
+        <p className="mt-1 text-xs text-muted">
+          聊天模型与语音能力在「模型」分区配置；TTS 音色/语速将在 S4 语音对话阶段提供。
+        </p>
+        <div className="mt-3 flex flex-wrap items-end gap-3 text-sm">
+          <label className="block">
+            上下文轮数（2~20）
+            <input
+              type="number"
+              min={2}
+              max={20}
+              value={chatRounds}
+              onChange={(e) => {
+                setChatRounds(e.target.value);
+                setChatRoundsDirty(true);
+              }}
+              className="mt-1 w-24 rounded-btn border border-border bg-bg px-3 py-1.5"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => {
+              const n = Math.round(Number(chatRounds));
+              if (!Number.isFinite(n) || n < 2 || n > 20) {
+                toast("上下文轮数需在 2~20 之间");
+                return;
+              }
+              void setSetting("chatContextRounds", n).then(() => {
+                setChatRoundsDirty(false);
+                toast("已保存");
+              });
+            }}
+            disabled={!chatRoundsDirty}
+            className="rounded-btn bg-primary px-3 py-1.5 text-primary-fg disabled:opacity-50"
+          >
+            保存
+          </button>
+          <span className="text-xs text-muted">对话发送时附带最近 N 轮上下文</span>
+        </div>
+      </section>
+
+      {!isMobile && <ModelSettingsSection />}
 
       <section className="rounded-card border border-border bg-surface p-4">
         <h2 className="text-sm font-medium">数据</h2>

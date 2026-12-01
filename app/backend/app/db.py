@@ -1,9 +1,10 @@
-"""SQLite：PRAGMA user_version 迁移框架（计划 T0.3；S2 迁移 #2）。
+"""SQLite：PRAGMA user_version 迁移框架（计划 T0.3；S2 迁移 #2；S3 迁移 #3）。
 
 - 迁移一旦发布只增不改，新迁移追加版本号；
 - 每次启动幂等执行未应用迁移；
 - 迁移 #1 建 meta 表（schema_version 元数据）；
-- 迁移 #2 建 materials/clips 表（S2 听力素材与片段库）。
+- 迁移 #2 建 materials/clips 表（S2 听力素材与片段库）；
+- 迁移 #3 建 conversations/messages/rag_fts/rag_index（S3 对话与 RAG 字幕检索）。
 """
 from __future__ import annotations
 
@@ -12,7 +13,7 @@ import sqlite3
 from .config import DATA_DIR
 
 DB_PATH = DATA_DIR / "app.db"
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def _migration_1_meta(conn: sqlite3.Connection) -> None:
@@ -64,9 +65,52 @@ def _migration_2_media(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_clips_material ON clips(material_id)")
 
 
+def _migration_3_chat(conn: sqlite3.Connection) -> None:
+    """迁移 #3：S3 对话（conversations/messages）与 RAG（FTS5 字幕索引）。"""
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS conversations ("
+        " id TEXT PRIMARY KEY,"
+        " scene TEXT NOT NULL,"
+        " title TEXT NOT NULL DEFAULT '',"
+        " created_at TEXT NOT NULL,"
+        " updated_at TEXT NOT NULL"
+        ")"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS messages ("
+        " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " conversation_id TEXT NOT NULL,"
+        " role TEXT NOT NULL,"
+        " text_en TEXT NOT NULL DEFAULT '',"
+        " text_zh TEXT NOT NULL DEFAULT '',"
+        " audio_path TEXT,"
+        " created_at TEXT NOT NULL"
+        ")"
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conversation_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_conversations_scene ON conversations(scene)")
+    # RAG：素材转写字幕全文索引（FTS5）
+    conn.execute(
+        "CREATE VIRTUAL TABLE IF NOT EXISTS rag_fts USING fts5("
+        " text,"
+        " source UNINDEXED,"
+        " material_id UNINDEXED,"
+        " tokenize = 'unicode61'"
+        ")"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS rag_index ("
+        " material_id TEXT PRIMARY KEY,"
+        " transcript_mtime REAL NOT NULL DEFAULT 0,"
+        " indexed_at TEXT NOT NULL DEFAULT (datetime('now'))"
+        ")"
+    )
+
+
 MIGRATIONS: dict[int, "callable"] = {
     1: _migration_1_meta,
     2: _migration_2_media,
+    3: _migration_3_chat,
 }
 
 

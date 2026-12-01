@@ -1,6 +1,6 @@
-"""FastAPI 入口：S0 /api/health + S2 听力接口（计划 T0.3/T0.5、09-S2 §5）。
+"""FastAPI 入口：S0 /api/health + S2 听力接口 + S3 对话/纠错/RAG/模型管理（计划 T0.3/T0.5/09-S2/10-S3）。
 
-后续阶段在此注册对话/语音等业务接口（蓝图 §十）。
+后续阶段在此注册语音等业务接口（蓝图 §十）。
 """
 from __future__ import annotations
 
@@ -15,10 +15,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from . import config as app_config
 from .db import DB_PATH, init_db
 from .logging import setup_logging
-from .routers import align, clips, cut, download, materials, search, transcribe, translate
+from .routers import align, chat, clips, correct, cut, download, materials, models, rag, search, transcribe, translate
+from .services import llama_server
 
 APP_NAME = "Chinese-English Talker"
-APP_VERSION = "0.2.0"
+APP_VERSION = "0.3.0"
 
 logger = logging.getLogger(__name__)
 
@@ -34,8 +35,11 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         app_config.CONFIG_PATH,
         DB_PATH,
     )
-    yield
-    logger.info("后端退出")
+    try:
+        yield
+    finally:
+        llama_server.cleanup_on_exit()
+        logger.info("后端退出")
 
 
 app = FastAPI(title=APP_NAME, version=APP_VERSION, lifespan=lifespan)
@@ -47,7 +51,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for _module in (transcribe, align, cut, clips, materials, search, download, translate):
+for _module in (transcribe, align, cut, clips, materials, search, download, translate, chat, correct, rag, models):
     app.include_router(_module.router, prefix="/api")
 
 

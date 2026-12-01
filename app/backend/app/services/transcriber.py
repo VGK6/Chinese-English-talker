@@ -46,10 +46,22 @@ def _patch_av() -> None:
 
 
 def _model_path(cfg: dict, model_name: str) -> str:
+    """ASR 模型目录（S3 T3.12）：resources.asr_model_dir/asr_model 优先，回落旧 asr.models。"""
+    res = cfg.get("resources") or {}
+    base = str(res.get("asr_model_dir") or "").strip()
+    chosen = str(res.get("asr_model") or "").strip() or model_name
+    if base:
+        root = Path(base)
+        if (root / "model.bin").exists():
+            return str(root)  # 目录本身即模型目录
+        for candidate in (root / f"faster-whisper-{chosen}", root / chosen):
+            if (candidate / "model.bin").exists() or candidate.is_dir():
+                return str(candidate)
+        return str(root)
     asr = cfg.get("asr", {}) or {}
     models = asr.get("models", {}) or {}
-    value = str(models.get(model_name) or "").strip()
-    return value or model_name  # 未配置本地目录时允许传 HuggingFace 模型名
+    value = str(models.get(chosen) or models.get(model_name) or "").strip()
+    return value or chosen  # 未配置本地目录时允许传 HuggingFace 模型名
 
 
 def _is_cuda_error(message: str) -> bool:
