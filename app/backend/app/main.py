@@ -19,7 +19,7 @@ from .routers import align, asr, chat, clips, correct, cut, download, materials,
 from .services import llama_server
 
 APP_NAME = "Chinese-English Talker"
-APP_VERSION = "0.4.0"
+APP_VERSION = "0.5.0"
 
 logger = logging.getLogger(__name__)
 

@@ -3,7 +3,7 @@ import { useTheme, type ThemeMode } from "../hooks/useTheme";
 import { useIsMobile } from "../hooks/useIsMobile";
 import { db } from "../lib/db";
 import { getSetting, getLearningSettings, saveLearningSettings, setSetting, type LearningSettings } from "../lib/settings";
-import { applyImport, downloadExport, buildExportFile, hasSnapshot, previewImport, restoreSnapshot } from "../lib/export-import";
+import { applyImport, downloadExport, buildExportFile, exportFileName, hasSnapshot, previewImport, restoreSnapshot } from "../lib/export-import";
 import type { ExportFile, MergePlan } from "../lib/merge";
 import { clearAllLearning } from "../lib/decks";
 import {
@@ -50,6 +50,7 @@ export default function SettingsPage() {
   const [useFileSettings, setUseFileSettings] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [confirmRestore, setConfirmRestore] = useState(false);
+  const [syncHelpOpen, setSyncHelpOpen] = useState(false);
   const [persist, setPersist] = useState<PersistStatus | null>(null);
   const [markers, setMarkers] = useState(getMarkers());
   const fileRef = useRef<HTMLInputElement>(null);
@@ -137,9 +138,10 @@ export default function SettingsPage() {
 
   const doExport = async () => {
     const file = await buildExportFile();
-    downloadExport(file);
+    const name = exportFileName();
+    downloadExport(file, name);
     setMarkers(getMarkers());
-    toast("已导出 learning-export.json");
+    toast(`已导出 ${name}`);
   };
 
   const onFilePicked = async (file: File) => {
@@ -150,7 +152,7 @@ export default function SettingsPage() {
       setUseFileSettings(false);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      toast(`${msg}；如曾导出 learning-export.json，请选择该文件恢复`);
+      toast(`${msg}；如曾导出 learning-export-*.json，请选择该文件恢复`);
     }
   };
 
@@ -159,11 +161,15 @@ export default function SettingsPage() {
     setImporting(true);
     try {
       const result = await applyImport(importData.file, useFileSettings);
-      toast(`导入完成：新增日志 ${result.logsAdded} 条，去重跳过 ${result.skipped} 条，错题本新增 ${result.wrongAdded} 条`);
+      const extra = importData.plan.createdDeckIds.length > 0 ? `，新建词书 ${importData.plan.createdDeckIds.length} 本` : "";
+      const buildCards = importData.plan.newCardKeys.length > 0 ? `，补建卡片 ${importData.plan.newCardKeys.length} 张` : "";
+      toast(
+        `导入完成：新增日志 ${result.logsAdded} 条，去重跳过 ${result.skipped} 条${buildCards}，错题本新增 ${result.wrongAdded} 条${extra}`
+      );
       setImportOpen(false);
       setImportData(null);
     } catch (err) {
-      toast(`导入失败，已自动恢复：${err instanceof Error ? err.message : String(err)}；如曾导出 learning-export.json，可选择该文件恢复`);
+      toast(`导入失败，已自动恢复：${err instanceof Error ? err.message : String(err)}；如曾导出 learning-export-*.json，可选择该文件恢复`);
     } finally {
       setImporting(false);
     }
@@ -337,7 +343,7 @@ export default function SettingsPage() {
       <section className="rounded-card border border-border bg-surface p-4">
         <h2 className="text-sm font-medium">数据</h2>
         <p className="mt-1 text-xs text-muted">
-          导出/导入为本地 JSON 文件（learning-export.json）；导入按日志重算卡片状态、词表并集去重；导入前自动快照，可一键恢复。
+          导出/导入为本地 JSON 文件（learning-export-YYYY-MM-DD.json，含 decks/cards/logs/wrongWords/settings）；导入按日志重算卡片状态、词表并集去重；导入前自动快照，可一键恢复。
         </p>
         <div className="mt-3 rounded-btn bg-bg p-3 text-xs leading-relaxed">
           <div>
@@ -355,9 +361,30 @@ export default function SettingsPage() {
           <div>上次导出：{markers.lastExport ? formatMarkerTime(markers.lastExport) : "未导出"}</div>
           <div>上次学习：{markers.lastStudy ? formatMarkerTime(markers.lastStudy) : "无记录"}</div>
           <p className="mt-2 text-amber-600">
-            ⚠️ 学习数据仅存本机浏览器（IndexedDB）；清理浏览器「Cookie 及其他站点数据」、换浏览器或换访问地址都会丢失，请定期导出 learning-export.json 备份。
+            ⚠️ 学习数据仅存本机浏览器（IndexedDB）；清理浏览器「Cookie 及其他站点数据」、换浏览器或换访问地址都会丢失，请定期导出 learning-export-YYYY-MM-DD.json 备份。
           </p>
         </div>
+
+        <button
+          type="button"
+          onClick={() => setSyncHelpOpen((v) => !v)}
+          className="mt-3 text-xs text-muted hover:text-primary"
+          aria-expanded={syncHelpOpen}
+        >
+          {syncHelpOpen ? "▾" : "▸"} 手机 ↔ PC 同步操作说明
+        </button>
+        {syncHelpOpen && (
+          <div className="mt-2 space-y-1.5 rounded-btn bg-bg p-3 text-[11px] leading-relaxed text-muted">
+            <p className="font-medium text-text">情形 A：手机 → PC（背单词数据接续）</p>
+            <p>手机：设置→数据→[导出复习数据] → 用微信文件助手/USB/云盘传到 PC；PC：设置→数据→[导入复习数据] → 选择文件 → 预览 → 确认导入。</p>
+            <p className="font-medium text-text">情形 B：PC → 手机（听力素材）</p>
+            <p>PC：听力→素材库→[导出素材包]（zip）→ 传到手机；手机：听力→素材库→[导入素材包] → 精听/听写（手机端不提供导出）。</p>
+            <p className="font-medium text-text">情形 C：PC → 手机（数据回传）</p>
+            <p>PC 导出 learning-export-YYYY-MM-DD.json → 手机设置→数据→[导入复习数据]；两端各自保留日志，合并按 (cardKey, 时间) 去重并重算卡片。</p>
+            <p className="text-amber-600">⚠️ 导出文件含完整学习记录（含自定义词表），请妥善保管；导入前会自动快照，可[恢复导入前备份]。</p>
+          </div>
+        )}
+
         <div className="mt-3 flex flex-wrap gap-2">
           <button
             type="button"
@@ -442,6 +469,14 @@ export default function SettingsPage() {
 
           {importData && (
             <div className="rounded-btn bg-bg p-3 text-xs leading-relaxed">
+              <div className="mb-1 text-muted">
+                来源：{importData.file.source.device === "phone" ? "手机" : "PC"}
+                {importData.file.source.appVersion ? `（v${importData.file.source.appVersion}）` : ""} · 导出时间：
+                {new Date(importData.file.exportedAt).toLocaleString("zh-CN")} · 文件版本 {importData.file.version}
+              </div>
+              {!/^0\.[2-9]\./.test(importData.file.version) && (
+                <div className="mb-1 text-amber-600">旧版文件（不含错题本），错题本按 0 条处理</div>
+              )}
               <div>新增日志 {importData.plan.newLogCount} 条 · 重复跳过 {importData.plan.duplicateLogCount} 条</div>
               <div>补建卡片 {importData.plan.newCardKeys.length} 张 · 新建自定义词书 {importData.plan.createdDeckIds.length} 本 · 错题本新增 {importData.plan.newWrongWordCount} 条</div>
               {importData.plan.deckWordAdds.length > 0 && (
@@ -477,7 +512,7 @@ export default function SettingsPage() {
       <ConfirmDialog
         open={confirmClear}
         title="清除全部学习数据"
-        message="将清空全部词书的复习记录并重置卡片为新卡（词表与收藏保留）。进度将丢失，确认清除？"
+        message="将清空全部词书的复习记录并重置卡片为新卡（词表、收藏与生词本保留）。该操作不可撤销，进度将丢失，确认清除？"
         confirmLabel="清除"
         onCancel={() => setConfirmClear(false)}
         onConfirm={() => {

@@ -4,6 +4,7 @@ import { db, type ReviewLogRow, type SnapshotRow } from "./db";
 import { invalidateWordLookup } from "./dict";
 import { markLastExport } from "./data-guard";
 import { getLearningSettings, saveLearningSettings } from "./settings";
+import { localDateKey } from "./ids";
 import {
   EXPORT_FORMAT,
   mergeDecks,
@@ -18,7 +19,12 @@ import {
 import { newCardRow } from "./srs";
 
 const SNAPSHOT_ID = "pre-import";
-const APP_VERSION = "0.2.0";
+const APP_VERSION = "0.5.0";
+
+/** S5：导出文件名带日期（蓝图 §4.5/验收 §8.3）——learning-export-YYYY-MM-DD.json */
+export function exportFileName(date: Date = new Date()): string {
+  return `learning-export-${localDateKey(date)}.json`;
+}
 
 function isMobileViewport(): boolean {
   return typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches;
@@ -49,7 +55,7 @@ export async function buildExportFile(): Promise<ExportFile> {
   };
 }
 
-export function downloadExport(file: ExportFile, filename = "learning-export.json"): void {
+export function downloadExport(file: ExportFile, filename = exportFileName()): void {
   const blob = new Blob([JSON.stringify(file, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");

@@ -161,7 +161,13 @@ export default function ListeningPage() {
       link.download = `material-${material.id}.zip`;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      toast("已导出素材包");
+      // S5（蓝图 §4.5 风险）：素材包体积大时提示可拆分/传输较慢
+      const mb = blob.size / (1024 * 1024);
+      if (mb >= 50) {
+        toast(`已导出素材包（${mb.toFixed(0)}MB，体积较大：传输可能较慢，可只导出所需素材）`);
+      } else {
+        toast("已导出素材包");
+      }
     } catch (err) {
       toast(err instanceof Error ? err.message : String(err));
     }

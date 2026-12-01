@@ -9,6 +9,7 @@ import AudioPlayerPanel from "../components/listening/AudioPlayerPanel";
 import TranscriptView from "../components/listening/TranscriptView";
 import WordCardDrawer from "../components/WordCardDrawer";
 import { toast } from "../components/Toast";
+import { listeningSource } from "../lib/inbox";
 
 /** 精听页（蓝图 §5.2） */
 export default function PlayerPage() {
@@ -22,6 +23,7 @@ export default function PlayerPage() {
   const [error, setError] = useState("");
   const [showTranslation, setShowTranslation] = useState(true);
   const [wordOpen, setWordOpen] = useState<string | null>(null);
+  const [wordSource, setWordSource] = useState<string>("听力 · 素材");
   const [selection, setSelection] = useState<{ text: string; startMs: number; endMs: number } | null>(null);
 
   const load = useCallback(async () => {
@@ -245,7 +247,10 @@ export default function PlayerPage() {
             <TranscriptView
               lines={transcript.lines}
               showTranslation={showTranslation}
-              onWordClick={(word) => setWordOpen(word)}
+              onWordClick={(word, lineIndex) => {
+                setWordSource(listeningSource("听力", material?.title ?? "素材", lineIndex));
+                setWordOpen(word);
+              }}
               onSelectionChange={setSelection}
               onAddClip={(index) => void addClipFromLine(index)}
             />
@@ -253,7 +258,13 @@ export default function PlayerPage() {
         </div>
       )}
 
-      <WordCardDrawer open={Boolean(wordOpen)} cardKey={null} word={wordOpen} onClose={() => setWordOpen(null)} />
+      <WordCardDrawer
+        open={Boolean(wordOpen)}
+        cardKey={null}
+        word={wordOpen}
+        source={wordSource}
+        onClose={() => setWordOpen(null)}
+      />
     </section>
   );
 }

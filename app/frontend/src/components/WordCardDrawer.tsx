@@ -4,6 +4,7 @@ import { BookMarked, Heart, Volume2, X } from "lucide-react";
 import { db } from "../lib/db";
 import { findWordRecord } from "../lib/dict";
 import { addWordsToDeck } from "../lib/decks";
+import { addToInbox as addToInboxWord } from "../lib/inbox";
 import { speak, speechSupported } from "../lib/speaker";
 import { formatDue } from "../lib/ids";
 import { toast } from "./Toast";
@@ -24,12 +25,14 @@ interface WordCardDrawerProps {
   cardKey: string | null;
   /** S2：听力点词等无卡场景，直接按单词展示 */
   word?: string | null;
+  /** S5：加入生词本时的来源文本（如 `听力 · 六级真题 · 第3句`）；缺省按词卡详情/听力生词 */
+  source?: string;
   onClose: () => void;
   onChanged?: () => void;
 }
 
-/** 词卡详情：PC 右侧抽屉 420px / 手机全屏弹层（蓝图 §4.3；S2 支持无卡 word 模式） */
-export default function WordCardDrawer({ open, cardKey, word, onClose, onChanged }: WordCardDrawerProps) {
+/** 词卡详情：PC 右侧抽屉 420px / 手机全屏弹层（蓝图 §4.3；S2 支持无卡 word 模式；S5 来源细化） */
+export default function WordCardDrawer({ open, cardKey, word, source, onClose, onChanged }: WordCardDrawerProps) {
   const [card, setCard] = useState<Card | null>(null);
   const [displayWord, setDisplayWord] = useState("");
   const [record, setRecord] = useState<WordRecord | null>(null);
@@ -111,7 +114,12 @@ export default function WordCardDrawer({ open, cardKey, word, onClose, onChanged
 
   const addToInbox = async () => {
     if (inboxed) return;
-    await db.inbox.put({ word: displayWord, source: card ? "词卡详情" : "听力生词", createdAt: new Date().toISOString() });
+    const result = await addToInboxWord(displayWord, source ?? (card ? "词卡详情" : "听力生词"));
+    if (result.existed) {
+      setInboxed(true);
+      toast("已在生词本");
+      return;
+    }
     setInboxed(true);
     toast("已加入生词本");
   };

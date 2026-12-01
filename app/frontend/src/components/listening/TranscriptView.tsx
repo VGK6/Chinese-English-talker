@@ -6,13 +6,14 @@ import { normalizeWord } from "../../lib/transcript";
 interface TranscriptViewProps {
   lines: Line[] | null;
   showTranslation: boolean;
-  onWordClick?: (word: string) => void;
+  /** S5：携带行号（0 起），供听力生词来源「素材标题 + 第N句」 */
+  onWordClick?: (word: string, lineIndex?: number) => void;
   onSelectionChange?: (info: { text: string; startMs: number; endMs: number } | null) => void;
   /** FIX-03：行尾显式「加入片段」按钮 */
   onAddClip?: (index: number) => void;
 }
 
-function renderWords(line: Line, activeWord: number, onWordClick?: (word: string) => void) {
+function renderWords(line: Line, lineIndex: number, activeWord: number, onWordClick?: (word: string, lineIndex?: number) => void) {
   if (!line.words || line.words.length === 0) {
     return <span>{line.text}</span>;
   }
@@ -26,7 +27,7 @@ function renderWords(line: Line, activeWord: number, onWordClick?: (word: string
           onClick={(e) => {
             e.stopPropagation();
             const cleaned = normalizeWord(word.text) || word.text;
-            onWordClick?.(cleaned);
+            onWordClick?.(cleaned, lineIndex);
           }}
           className={`cursor-pointer rounded px-0.5 ${
             index === activeWord ? "bg-primary/25 text-primary" : "hover:bg-primary/10"
@@ -99,7 +100,7 @@ export default function TranscriptView({ lines, showTranslation, onWordClick, on
           }`}
         >
           <span className="mr-2 select-none text-[11px] text-muted">{index + 1}.</span>
-          {renderWords(line, index === currentLine ? currentWord : -1, onWordClick)}
+          {renderWords(line, index, index === currentLine ? currentWord : -1, onWordClick)}
           {showTranslation && line.translation && (
             <span className="mt-0.5 block text-xs text-muted">{line.translation}</span>
           )}

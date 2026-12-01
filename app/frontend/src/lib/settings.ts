@@ -1,5 +1,5 @@
 import { db } from "./db";
-import { endOfDay } from "./ids";
+import { endOfDay, isYesterday } from "./ids";
 
 export interface LearningSettings {
   /** 每日新词 1~100，默认 20（蓝图 §4.1） */
@@ -105,8 +105,12 @@ export async function setWrongQueueBuiltAt(at: number): Promise<void> {
   await setSetting(WRONG_QUEUE_BUILT_KEY, at);
 }
 
-/** 学习队列中的复习卡统计（首页"待复习"数字） */
-export function countDueNow(cards: { due: string; reps: number }[], now: Date = new Date()): number {
+/** 学习队列中的复习卡统计（首页"待复习"数字；S5 蓝图 §九.3：到期卡 + 昨日新卡） */
+export function countDueNow(cards: { due: string; reps: number; lastReview?: string }[], now: Date = new Date()): number {
   const end = endOfDay(now).getTime();
-  return cards.filter((c) => c.reps > 0 && new Date(c.due).getTime() <= end).length;
+  return cards.filter((c) => {
+    if (c.reps <= 0) return false;
+    if (new Date(c.due).getTime() <= end) return true;
+    return isYesterday(c.lastReview, now);
+  }).length;
 }

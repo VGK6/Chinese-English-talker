@@ -26,3 +26,13 @@ export function formatDue(due: string | undefined): string {
   if (Number.isNaN(d.getTime())) return "—";
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
+
+/** S5：是否为"昨天"（本地日期比较；用于待复习口径 = 到期卡 + 昨日新卡，蓝图 §九.3） */
+export function isYesterday(dateStr: string | undefined, now: Date = new Date()): boolean {
+  if (!dateStr) return false;
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return false;
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  return localDateKey(d) === localDateKey(yesterday);
+}

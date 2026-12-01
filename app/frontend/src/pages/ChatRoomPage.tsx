@@ -27,6 +27,7 @@ import {
   stopSpeech,
 } from "../lib/voice";
 import { getCachedTranslation, messageCacheKey, setCachedTranslation } from "../lib/translate-cache";
+import { addToInbox, chatSource } from "../lib/inbox";
 import WordCardDrawer from "../components/WordCardDrawer";
 import CorrectionCard from "../components/chat/CorrectionCard";
 import { toast } from "../components/Toast";
@@ -148,7 +149,17 @@ export default function ChatRoomPage() {
     return () => window.clearInterval(timer);
   }, [recording]);
 
-  const online = typeof navigator === "undefined" ? true : navigator.onLine !== false;
+  // S4-02：在线/离线状态实时监听（断网时 🎤 立即置灰，无需重渲染）
+  const [online, setOnline] = useState(() => typeof navigator === "undefined" || navigator.onLine !== false);
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine !== false);
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+    };
+  }, []);
 
   // 场景进入：读取目标词（单词复习场景）
   useEffect(() => {
@@ -214,6 +225,12 @@ export default function ChatRoomPage() {
     } catch {
       /* 纠错失败静默 */
     }
+  };
+
+  /** S5：对话纠错 → 生词本（来源=场景名；重复加入保留首次） */
+  const addCorrectionToInbox = async (word: string) => {
+    const result = await addToInbox(word, chatSource(scene?.name ?? "场景"));
+    toast(result.existed ? "已在生词本" : "已加入生词本");
   };
 
   const send = async () => {
@@ -522,6 +539,7 @@ export default function ChatRoomPage() {
                   open={Boolean(correctionOpen[index])}
                   onToggle={() => setCorrectionOpen((prev) => ({ ...prev, [index]: !prev[index] }))}
                   onWord={(w) => setWordDrawer(w)}
+                  onInbox={(w) => void addCorrectionToInbox(w)}
                 />
               )}
             </div>
@@ -651,7 +669,13 @@ export default function ChatRoomPage() {
         </div>
       )}
 
-      <WordCardDrawer open={Boolean(wordDrawer)} cardKey={null} word={wordDrawer} onClose={() => setWordDrawer(null)} />
+      <WordCardDrawer
+        open={Boolean(wordDrawer)}
+        cardKey={null}
+        word={wordDrawer}
+        source={chatSource(scene.name)}
+        onClose={() => setWordDrawer(null)}
+      />
     </section>
   );
 }

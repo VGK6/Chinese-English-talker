@@ -1,6 +1,6 @@
-# Chinese-English Talker · 使用说明（S4 · 单词 + 听力 + 对话 + 语音）
+# Chinese-English Talker · 使用说明（S5 · 单词 + 听力 + 对话 + 语音 + 同步）
 
-> 阶段：S0 底座 → S1 单词模块 → S2 听力模块 → S1.5 三环节（错题本）→ **S3 对话文字（模型资源管理）** · 应用版本 0.3.0 · 契约 V0.2.0
+> 阶段：S0 底座 → S1 单词 → S2 听力 → S1.5 三环节（错题本）→ S3 对话文字 → S4 语音对话 → **S5 打通与同步** · 应用版本 0.5.0 · 契约 V0.2.0
 > 本文件说明环境准备、启动/停止、功能入口、自测清单与常见问题。完整阶段记录见 `WorkLog/Logs/`。
 
 ## 1. 目录结构
@@ -79,7 +79,8 @@ S2 起支持手机浏览器（同一 Wi-Fi/热点）访问：
 
 | 模块 | 路径 | 说明 |
 | --- | --- | --- |
-| 单词（S1/S1.5） | `/words` | 词书选择、三环节学习/复习（①看词翻译 → ②单词听写 → ③中译英，3:4:3 加权；②③ 输错或点「忘记」记 0 分并入错题本）、错题本、统计、收藏夹、生词本、导入导出 |
+| 单词（S1/S1.5） | `/words` | 词书选择、三环节学习/复习（①看词翻译 → ②单词听写 → ③中译英，3:4:3 加权；②③ 输错或点「忘记」记 0 分并入错题本）、错题本、统计、收藏夹、生词本、导入导出；**待复习=到期卡+昨日新卡**（S5） |
+| 生词本 | `/words/inbox` | 词卡详情/听力点词（素材标题+第N句）/对话纠错/翻译批改收集；来源展示；[转入词书]（自定义词书）、[移出]、清空 |
 | 错题本 | `/words/wrongbook` | 听写/中译英答错的词（下一次复习必现，之后每轮随机抽最多 5 个）；[发音][移出] |
 | 听力（S2） | `/listening` | 素材库：导入音频/素材包、搜索筛选、转写（异步进度）、精听/听写入口 |
 | 精听 | `/listening/player/:id` | 音文同步（词级高亮）、循环/倍速、点词弹词卡、拖选保存片段、快捷键（空格/←→/↑↓/Esc） |
@@ -89,7 +90,7 @@ S2 起支持手机浏览器（同一 Wi-Fi/热点）访问：
 | 对话（S3） | `/chat` | 6 场景（六级口语/考研复试/日常口语/旅行生活/学术讨论/单词复习）、最近会话、翻译练习入口（PC 端） |
 | 对话房间 | `/chat/:scene` | SSE 流式对话、[显示中文]、[纠错 ★]、[翻译此句]、目标词高亮与计数、[换一批]、历史会话；**🎤 点击录音 → ASR 回填（可编辑）**、**语音回复开关（自动播报）/ 每条消息 🔊 重听**（S4，PC/手机同构） |
 | 翻译练习 | `/chat/translate` | 中→英 / 英→中、四级/六级/考研、内置题库 + [AI 换题]、批改（得分/错误点/参考译文/考点） |
-| 设置 | `/settings` | 外观 / 学习 / 对话（上下文轮数 + **语音 TTS：音色/语速**，PC）/ **模型**（PC：LLM 三来源、llama.cpp 启停、Ollama 检测、ASR 目录）/ 数据（导入导出、清除学习数据、存储持久化状态与备份提醒） |
+| 设置 | `/settings` | 外观 / 学习 / 对话（上下文轮数 + **语音 TTS：音色/语速**，PC）/ **模型**（PC：LLM 三来源、llama.cpp 启停、Ollama 检测、ASR 目录）/ 数据（**导入导出（learning-export-YYYY-MM-DD.json）**、手机↔PC 同步说明（可折叠）、清除学习数据、存储持久化状态与备份提醒） |
 
 > 手机端（<768px 响应式）：单词、听力（素材库导入/精听/听写）、设置；下载/转写/片段库/导出/对话/模型提示"PC 端可用"。
 
@@ -109,8 +110,10 @@ S2 起支持手机浏览器（同一 Wi-Fi/热点）访问：
 12. 设置→模型（PC）：来源三选（云端 API / llama.cpp / Ollama）；llama.cpp 填引擎路径与模型（[自动探测]/[扫描]）→ [启动服务]（状态●运行中/PID）→ 对话可连通 → [停止服务] 端口释放；Ollama [检测] 拉模型；ASR 模型目录 [扫描] 切换；[保存] 写 `config.json` `resources.*`；[恢复默认] 清空路径；
 13. RAG：对话中命中素材字幕时顶部显示「引用素材：…」（素材需已转写）；
 14. 语音（S4）：对话页点击 🎤 → 变红+计时 → 再点结束 → 识别中 → 文本回填输入框（可编辑，不自动发送）；[取消] 丢弃；语音回复开关开启后助手回复自动播报（可打断）；每条消息 🔊 重听（播放中显示「停止」）；设置→对话（PC）切换音色/语速 → [保存] → 下次播报生效；断网或未配置 ASR 模型目录时 🎤 置灰并提示，文字对话不受影响；
-15. 构建：`cd app\frontend && npm run typecheck && npx vitest run && npm run build`；
-    后端：`cd app\backend && .\.venv\Scripts\python.exe -m compileall -q app tests && .\.venv\Scripts\python.exe -X utf8 tests\test_s0_checks.py`（S2/S3/S4 另有 `tests/test_s2_*.py`、`test_s3_*.py`、`verify_s2_api.py`、`verify_s3_api.py`、`verify_s4_api.py`）。
+15. 生词本（S5）：听力点词/对话纠错/翻译批改 → [加入生词本] → `/words/inbox` 显示来源（`听力 · 素材标题 · 第N句` / `对话 · 场景名` / `翻译练习 · 类型`）；重复加入提示「已在生词本」（保留首次来源）；选自定义词书 → [转入词书] 创建卡片并移出本；[移出]/[清空] 二次确认；
+16. 同步（S5）：设置→数据 → [导出复习数据] 下载 `learning-export-YYYY-MM-DD.json`（含 decks/cards/logs/wrongWords/settings）；[导入复习数据] → 选文件 → 预览（来源/导出时间/版本 + 新增日志/去重/补建卡片/新建词书/错题本）→ 确认合并 → toast；[恢复导入前备份] 回滚；「手机 ↔ PC 同步操作说明」可折叠查看情形 A/B/C；
+17. 构建：`cd app\frontend && npm run typecheck && npx vitest run && npm run build`；
+    后端：`cd app\backend && .\.venv\Scripts\python.exe -m compileall -q app tests && .\.venv\Scripts\python.exe -X utf8 tests\test_s0_checks.py`（S2/S3/S4/S5 另有 `tests/test_s2_*.py`、`test_s3_*.py`、`verify_s2_api.py`、`verify_s3_api.py`、`verify_s4_api.py`）。
 
 ## 7. 常见问题
 
@@ -154,10 +157,11 @@ S2 起支持手机浏览器（同一 Wi-Fi/热点）访问：
 
 ## 9. 契约与版本
 
-- 契约版本：`app/shared/contracts/version.json`（**V0.2.0**，未变；S4 新增 /api/asr、/api/tts、/api/tts/voices、/api/settings/tts 属新增接口，数据契约不变）；
-- 应用版本：**0.4.0**（`main.py APP_VERSION` / `app/__init__.py` / `config.py` / `package.json` / `version.json`）；
+- 契约版本：`app/shared/contracts/version.json`（**V0.2.0**，未变；S4 新增 /api/asr、/api/tts、/api/tts/voices、/api/settings/tts 属新增接口，数据契约不变；S5 无接口变更）；
+- 应用版本：**0.5.0**（`main.py APP_VERSION` / `app/__init__.py` / `config.py` / `package.json` / `version.json`）；
 - 字段权威：`app/shared/contracts/contract.md`（Transcript/Line/Word、WordRecord、Card、ReviewLog、Deck、MaterialManifest、Message）。
 - 语音（S4）：TTS 用 edge-tts 在线合成（`config.json` `tts.voice/rate`，默认 `en-US-AriaNeural`/1.0）；ASR 短语音（`/api/asr`）固定 **CPU int8**（8GB 显存与 llama.cpp 不冲突，全局串行）；S2 长转写仍按 `asr.device` 走 GPU。
+- 同步（S5）：学习数据仅存本机 IndexedDB，手动导出/导入（合并语义：日志按 (cardKey, 时间) 去重、卡片由合并日志重放重建、自定义词书并集、错题本取 max/较新；导入前自动快照）；生词本不参与导出、不计入学习进度（转入词书后才建卡）。
 
 
 

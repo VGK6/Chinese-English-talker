@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { ArrowLeft, CheckCircle2, Loader2, RefreshCw, Sparkles } from "lucide-react";
 import { nextPracticeQuestion, correctTranslation, type PracticeQuestion, type TranslationResult } from "../lib/chat-api";
 import { bankFor, type PracticeDifficulty, type PracticeDirection } from "../lib/practice-bank";
+import { addToInbox, translateSource } from "../lib/inbox";
 import { toast } from "../components/Toast";
 
 const DIRECTIONS: { value: PracticeDirection; label: string }[] = [
@@ -96,6 +97,17 @@ export default function TranslatePracticePage() {
   const retry = () => {
     setInput("");
     setResult(null);
+  };
+
+  /** S5：翻译批改错误项 → 生词本（来源=翻译练习 · 错误类型；词取 suggestion 首词） */
+  const addErrorToInbox = async (suggestion: string, type: string) => {
+    const word = (suggestion || "").split(/\s+/)[0] || "";
+    if (!word) {
+      toast("该错误项没有可加入的单词");
+      return;
+    }
+    const result = await addToInbox(word, translateSource(type));
+    toast(result.existed ? "已在生词本" : "已加入生词本");
   };
 
   const errorsByType = useMemo(() => {
@@ -212,6 +224,13 @@ export default function TranslatePracticePage() {
                   {e.span && <span className="ml-1.5 line-through text-muted">{e.span}</span>}
                   {e.suggestion && <span className="ml-1.5 text-success">→ {e.suggestion}</span>}
                   {e.explanation && <p className="mt-0.5 text-[11px] text-muted">{e.explanation}</p>}
+                  <button
+                    type="button"
+                    onClick={() => void addErrorToInbox(e.suggestion, e.type)}
+                    className="mt-1 rounded-btn border border-border px-1.5 py-0.5 text-[10px] text-muted hover:text-primary"
+                  >
+                    ☆ 加入生词本
+                  </button>
                 </div>
               ))}
             </div>

@@ -56,6 +56,7 @@ export default function InboxPage() {
             onChange={(e) => setTargetDeck(e.target.value)}
             className="rounded-btn border border-border bg-surface px-2.5 py-1.5 text-sm text-text"
             aria-label="转入目标词书"
+            title={customDecks.length === 0 ? "暂无自定义词书：请到单词页新建" : "选择目标词书后点 [转入词书]"}
           >
             <option value="">转入词书 ▾</option>
             {customDecks.map((d) => (

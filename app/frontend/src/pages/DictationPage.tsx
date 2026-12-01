@@ -10,6 +10,7 @@ import { usePlayer } from "../hooks/usePlayer";
 import DictationResult from "../components/listening/DictationResult";
 import WordCardDrawer from "../components/WordCardDrawer";
 import { toast } from "../components/Toast";
+import { listeningSource } from "../lib/inbox";
 
 /** 听写模式（蓝图 §5.3） */
 export default function DictationPage() {
@@ -26,6 +27,7 @@ export default function DictationPage() {
   const [results, setResults] = useState<Record<number, { score: number; wrong: string[] }>>({});
   const [finished, setFinished] = useState(false);
   const [wordOpen, setWordOpen] = useState<string | null>(null);
+  const [wordSource, setWordSource] = useState<string>("听写 · 素材");
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
   const lines = transcript?.lines ?? [];
@@ -231,7 +233,10 @@ export default function DictationPage() {
                 <button
                   key={item.word}
                   type="button"
-                  onClick={() => setWordOpen(item.word)}
+                  onClick={() => {
+                    setWordSource(listeningSource("听写", material?.title ?? "素材"));
+                    setWordOpen(item.word);
+                  }}
                   className="rounded-full border border-border px-2.5 py-1 text-xs text-muted hover:border-primary/50 hover:text-primary"
                 >
                   {item.word} ×{item.count}
@@ -248,7 +253,7 @@ export default function DictationPage() {
             返回素材库
           </button>
         </div>
-        <WordCardDrawer open={Boolean(wordOpen)} cardKey={null} word={wordOpen} onClose={() => setWordOpen(null)} />
+        <WordCardDrawer open={Boolean(wordOpen)} cardKey={null} word={wordOpen} source={wordSource} onClose={() => setWordOpen(null)} />
       </section>
     );
   }
@@ -321,7 +326,7 @@ export default function DictationPage() {
       )}
       {result && <DictationResult result={result} />}
 
-      <WordCardDrawer open={Boolean(wordOpen)} cardKey={null} word={wordOpen} onClose={() => setWordOpen(null)} />
+      <WordCardDrawer open={Boolean(wordOpen)} cardKey={null} word={wordOpen} source={wordSource} onClose={() => setWordOpen(null)} />
     </section>
   );
 }

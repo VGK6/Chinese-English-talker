@@ -1,6 +1,6 @@
 import type { Card } from "@contracts";
 import { db } from "./db";
-import { endOfDay } from "./ids";
+import { endOfDay, isYesterday } from "./ids";
 import {
   getLearningSettings,
   getSelectedDeckIds,
@@ -13,9 +13,14 @@ import { markWrongInjected, planWrongInjection, wrongKey } from "./wrongbook";
 
 export type StudyMode = "learn" | "review";
 
-/** 到期判定：已复习过（reps>0）且 due ≤ 今日（蓝图 §4.2 队列规则） */
+/**
+ * 待复习判定（S5 蓝图 §九.3）：到期卡（reps>0 且 due ≤ 今日）∪ 昨日新卡（reps>0 且 lastReview 为昨天）。
+ * 昨日新卡即使 FSRS 把到期日排到更晚，也纳入当日复习（巩固昨日所学）。
+ */
 export function cardIsDue(card: Card, now: Date = new Date()): boolean {
-  return card.reps > 0 && new Date(card.due).getTime() <= endOfDay(now).getTime();
+  if (card.reps <= 0) return false;
+  if (new Date(card.due).getTime() <= endOfDay(now).getTime()) return true;
+  return isYesterday(card.lastReview, now);
 }
 
 /**

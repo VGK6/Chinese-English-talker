@@ -39,12 +39,13 @@ def _edge_rate(rate: float) -> str:
 
 
 def list_voices(lang: str = "en-US") -> dict[str, Any]:
-    """音色列表（按语言前缀过滤；未知 lang 返回全部）。"""
-    wanted = (lang or "").strip()
+    """音色列表：按语言前缀过滤；未知/空 lang 返回全部（S4-01 与 docstring 一致）。"""
+    wanted = (lang or "").strip().lower()
+    known = any(info["lang"].lower() == wanted for info in VOICE_TABLE.values())
     items = [
         {"name": name, "label": info["label"], "default": name == DEFAULT_VOICE}
         for name, info in VOICE_TABLE.items()
-        if not wanted or info["lang"].lower() == wanted.lower()
+        if not wanted or not known or info["lang"].lower() == wanted
     ]
     return {"voices": items, "default": DEFAULT_VOICE}
 

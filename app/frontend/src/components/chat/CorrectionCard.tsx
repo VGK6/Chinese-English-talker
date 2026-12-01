@@ -6,11 +6,14 @@ export default function CorrectionCard({
   open,
   onToggle,
   onWord,
+  onInbox,
 }: {
   items: CorrectionItem[];
   open: boolean;
   onToggle: () => void;
   onWord: (word: string) => void;
+  /** S5：加入生词本（来源=对话场景名） */
+  onInbox?: (word: string) => void;
 }) {
   if (items.length === 0) return null;
   return (
@@ -28,13 +31,24 @@ export default function CorrectionCard({
                 <span className="text-[11px] text-success">→ {item.suggestion}</span>
               </div>
               {item.explanation && <p className="mt-0.5 text-[11px] leading-relaxed text-muted">{item.explanation}</p>}
-              <button
-                type="button"
-                onClick={() => onWord(item.suggestion.split(/\s+/)[0] || item.original.split(/\s+/)[0])}
-                className="mt-1 rounded-btn border border-border px-1.5 py-0.5 text-[10px] text-muted hover:text-primary"
-              >
-                + 加入词书
-              </button>
+              <div className="mt-1 flex flex-wrap items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => onWord(item.suggestion.split(/\s+/)[0] || item.original.split(/\s+/)[0])}
+                  className="rounded-btn border border-border px-1.5 py-0.5 text-[10px] text-muted hover:text-primary"
+                >
+                  + 加入词书
+                </button>
+                {onInbox && (
+                  <button
+                    type="button"
+                    onClick={() => onInbox(item.suggestion.split(/\s+/)[0] || item.original.split(/\s+/)[0])}
+                    className="rounded-btn border border-border px-1.5 py-0.5 text-[10px] text-muted hover:text-primary"
+                  >
+                    ☆ 加入生词本
+                  </button>
+                )}
+              </div>
             </li>
           ))}
         </ul>
