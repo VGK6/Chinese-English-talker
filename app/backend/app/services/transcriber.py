@@ -46,18 +46,27 @@ def _patch_av() -> None:
 
 
 def _model_path(cfg: dict, model_name: str) -> str:
-    """ASR 模型目录（S3 T3.12）：resources.asr_model_dir/asr_model 优先，回落旧 asr.models。"""
+    """ASR 模型目录（S3 T3.12）：resources.asr_model_dir/asr_model 优先，回落旧 asr.models。
+
+    S3.5（FIX-G9）：配置的资源目录无效（不存在/缺少 model.bin）→ 中文报错，避免把无效路径丢给
+    faster-whisper 后在任务里出现英文 "Invalid model size"。
+    """
     res = cfg.get("resources") or {}
     base = str(res.get("asr_model_dir") or "").strip()
     chosen = str(res.get("asr_model") or "").strip() or model_name
     if base:
         root = Path(base)
+        if not root.is_dir():
+            raise ValueError(f"ASR 模型目录无效（不存在）：{root}（请在 设置→模型 重新选择或扫描）")
         if (root / "model.bin").exists():
             return str(root)  # 目录本身即模型目录
         for candidate in (root / f"faster-whisper-{chosen}", root / chosen):
-            if (candidate / "model.bin").exists() or candidate.is_dir():
+            if (candidate / "model.bin").exists():
                 return str(candidate)
-        return str(root)
+        raise ValueError(
+            f"ASR 模型目录无效（缺少 model.bin）：{root}"
+            "（应直接指向含 model.bin 的目录，或包含 faster-whisper-small/medium 子目录）"
+        )
     asr = cfg.get("asr", {}) or {}
     models = asr.get("models", {}) or {}
     value = str(models.get(chosen) or models.get(model_name) or "").strip()

@@ -40,6 +40,8 @@ export interface TranslationResult {
   errors: { type: string; span: string; suggestion: string; explanation: string }[];
   reference: string;
   keyPoints: string[];
+  /** S3.5：拒答/未翻译/与原文无关 → true（前端显示"未完成翻译"） */
+  incomplete?: boolean;
 }
 
 export interface Resources {
@@ -185,12 +187,40 @@ export async function correctChat(text: string): Promise<CorrectionItem[]> {
   return data.items;
 }
 
+/** S3.5：翻译批改请求载荷（导出便于单测：必须携带原句 source） */
+export function buildTranslationPayload(
+  text: string,
+  source: string,
+  reference: string | undefined,
+  direction: "zh2en" | "en2zh",
+  difficulty: "cet4" | "cet6" | "ky"
+): {
+  text: string;
+  type: "translation";
+  source: string;
+  reference?: string;
+  direction: "zh2en" | "en2zh";
+  difficulty: "cet4" | "cet6" | "ky";
+} {
+  const payload: { text: string; type: "translation"; source: string; reference?: string; direction: "zh2en" | "en2zh"; difficulty: "cet4" | "cet6" | "ky" } = {
+    text,
+    type: "translation",
+    source,
+    direction,
+    difficulty,
+  };
+  if (reference) payload.reference = reference;
+  return payload;
+}
+
 export async function correctTranslation(
   text: string,
+  source: string,
+  reference: string | undefined,
   direction: "zh2en" | "en2zh",
   difficulty: "cet4" | "cet6" | "ky"
 ): Promise<TranslationResult> {
-  return request("/api/correct", jsonInit({ text, type: "translation", direction, difficulty }));
+  return request("/api/correct", jsonInit(buildTranslationPayload(text, source, reference, direction, difficulty)));
 }
 
 export async function nextPracticeQuestion(

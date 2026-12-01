@@ -68,7 +68,7 @@ export default function TranslatePracticePage() {
     setBusy(true);
     setResult(null);
     try {
-      const res = await correctTranslation(input.trim(), question.direction, question.difficulty);
+      const res = await correctTranslation(input.trim(), question.source, question.reference, question.direction, question.difficulty);
       setResult(res);
       setSolved((n) => n + 1);
     } catch (err) {
@@ -173,11 +173,14 @@ export default function TranslatePracticePage() {
       </div>
 
       {result && (
-        <div className="rounded-card border border-border bg-surface p-4">
+        <div className={`rounded-card border bg-surface p-4 ${result.incomplete ? "border-danger/50" : "border-border"}`}>
           <div className="flex flex-wrap items-center gap-3">
-            <div className="text-3xl font-semibold text-primary">{result.score}</div>
+            <div className={`text-3xl font-semibold ${result.incomplete ? "text-danger" : "text-primary"}`}>{result.score}</div>
             <div className="text-xs text-muted">
               得分（0~100）
+              {result.incomplete && (
+                <span className="ml-2 rounded-full bg-danger/10 px-2 py-0.5 text-danger">未完成翻译</span>
+              )}
               {Object.entries(errorsByType).length > 0 && (
                 <span className="ml-2">
                   {Object.entries(errorsByType)
@@ -195,6 +198,11 @@ export default function TranslatePracticePage() {
               </button>
             </div>
           </div>
+          {result.incomplete && (
+            <p className="mt-2 rounded-btn bg-danger/5 px-2 py-1 text-xs text-danger">
+              未完成翻译：请先完成原句翻译再评分（拒答/未翻译/与原文无关均按低分处理）。
+            </p>
+          )}
 
           {result.errors.length > 0 && (
             <div className="mt-3 space-y-1.5">

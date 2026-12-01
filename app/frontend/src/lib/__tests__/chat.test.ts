@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { parseSseBlock } from "../chat-api";
+import { buildTranslationPayload, parseSseBlock } from "../chat-api";
 import { SCENES, sceneById } from "../scenes";
 import { PRACTICE_BANK, bankFor } from "../practice-bank";
 import { getCachedTranslation, messageCacheKey, setCachedTranslation } from "../translate-cache";
@@ -72,5 +72,26 @@ describe("翻译缓存（按消息 id 缓存）", () => {
     setCachedTranslation(k1, "你好");
     expect(getCachedTranslation(k1)).toBe("你好");
     vi.unstubAllGlobals();
+  });
+});
+
+describe("翻译批改载荷（S3.5：必须携带原句）", () => {
+  it("包含 text/type/source/direction/difficulty；有参考时附带 reference", () => {
+    const payload = buildTranslationPayload("Life has changed.", "生活发生了变化。", "Life has changed.", "zh2en", "cet6");
+    expect(payload).toEqual({
+      text: "Life has changed.",
+      type: "translation",
+      source: "生活发生了变化。",
+      direction: "zh2en",
+      difficulty: "cet6",
+      reference: "Life has changed.",
+    });
+  });
+
+  it("无参考时不带 reference 字段", () => {
+    const payload = buildTranslationPayload("t", "s", undefined, "en2zh", "ky");
+    expect(payload.reference).toBeUndefined();
+    expect("reference" in payload).toBe(false);
+    expect(payload.source).toBe("s");
   });
 });

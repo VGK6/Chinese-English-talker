@@ -193,9 +193,42 @@ def main() -> None:
 
         status, corrected = http("POST", "/api/correct", {"text": "he go to school", "type": "chat"})
         assert status == 200 and corrected["items"][0]["suggestion"] == "he goes", corrected
-        status, trans = http("POST", "/api/correct", {"text": "这里很big", "type": "translation", "direction": "en2zh", "difficulty": "cet6"})
+        # S3.5：翻译批改必须带原句；正常译文 → 88 且 incomplete=False
+        source = "随着科技的发展，人们的生活发生了巨大变化。"
+        reference = "With the development of technology, people's lives have changed greatly."
+        normal_text = "With the development of technology, people's lives have changed greatly."
+        status, trans = http(
+            "POST",
+            "/api/correct",
+            {"text": normal_text, "type": "translation", "source": source, "reference": reference, "direction": "zh2en", "difficulty": "cet6"},
+        )
         assert status == 200 and trans["score"] == 88 and trans["reference"] and trans["keyPoints"], trans
-        print("correct: OK（对话纠错 items / 翻译批改 score+reference+keyPoints）")
+        assert trans["incomplete"] is False, trans
+        # 拒答 → ≤5 + incomplete（LLM 返回 88 也由服务端兜底）
+        status, refused = http(
+            "POST",
+            "/api/correct",
+            {"text": "i don't know", "type": "translation", "source": source, "reference": reference, "direction": "zh2en", "difficulty": "cet6"},
+        )
+        assert status == 200 and refused["score"] <= 5 and refused["incomplete"] is True, refused
+        # 复制原句 → ≤5 + incomplete
+        status, copied = http(
+            "POST",
+            "/api/correct",
+            {"text": source, "type": "translation", "source": source, "reference": reference, "direction": "zh2en", "difficulty": "cet6"},
+        )
+        assert status == 200 and copied["score"] <= 5 and copied["incomplete"] is True, copied
+        # 无关内容 → ≤20 + incomplete
+        status, unrelated = http(
+            "POST",
+            "/api/correct",
+            {"text": "zzz", "type": "translation", "source": source, "reference": reference, "direction": "zh2en", "difficulty": "cet6"},
+        )
+        assert status == 200 and unrelated["score"] <= 20 and unrelated["incomplete"] is True, unrelated
+        # 缺原句 → 400
+        status, missing_source = http("POST", "/api/correct", {"text": "some text", "type": "translation", "direction": "zh2en", "difficulty": "cet6"})
+        assert status == 400 and "source" in str(missing_source.get("detail", "")), missing_source
+        print("correct: OK（对话纠错 items / 翻译 88+incomplete=false / 拒答≤5 / 复制原句≤5 / 无关≤20 / 缺 source→400）")
 
         status, rag = http("POST", "/api/rag/query", {"q": "the", "limit": 3})
         assert status == 200 and isinstance(rag.get("hits"), list), rag

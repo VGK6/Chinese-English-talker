@@ -174,6 +174,9 @@ export default function ModelSettingsSection() {
   };
 
   const startLlama = async () => {
+    if (dirty) {
+      toast("启动使用已保存的配置：当前有未保存修改，请先点 [保存]");
+    }
     setBusy("start");
     try {
       const status = await llamaStart();
@@ -380,7 +383,7 @@ export default function ModelSettingsSection() {
               <button type="button" onClick={() => void stopLlama()} disabled={busy === "stop" || !llama?.running} className="flex items-center gap-1 rounded-btn border border-danger/40 px-2.5 py-1.5 text-danger disabled:opacity-50">
                 {busy === "stop" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Square className="h-3.5 w-3.5" />} 停止服务
               </button>
-              <span className="text-[11px] text-muted">提示：说启动需先选择引擎路径与模型；退出软件会自动停止</span>
+              <span className="text-[11px] text-muted">提示：[启动服务] 使用已保存的配置（改完请先 [保存]）；退出软件会自动停止</span>
             </div>
           </div>
         )}
