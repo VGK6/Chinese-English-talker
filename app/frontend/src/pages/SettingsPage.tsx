@@ -17,6 +17,7 @@ import Modal from "../components/Modal";
 import ConfirmDialog from "../components/ConfirmDialog";
 import ModelSettingsSection from "../components/ModelSettingsSection";
 import { toast } from "../components/Toast";
+import { apiUrl, getApiBase, setApiBase } from "../lib/api-base";
 import { getTtsSettings, listTtsVoices, saveTtsSettings, type TtsVoice } from "../lib/chat-api";
 import { percentFromVoiceRate, voiceRateFromPercent } from "../lib/voice";
 
@@ -51,6 +52,10 @@ export default function SettingsPage() {
   const [confirmClear, setConfirmClear] = useState(false);
   const [confirmRestore, setConfirmRestore] = useState(false);
   const [syncHelpOpen, setSyncHelpOpen] = useState(false);
+  // S6：连接（手机）——PC 后端地址
+  const [apiBaseInput, setApiBaseInput] = useState("");
+  const [connBusy, setConnBusy] = useState(false);
+  const [connMsg, setConnMsg] = useState("");
   const [persist, setPersist] = useState<PersistStatus | null>(null);
   const [markers, setMarkers] = useState(getMarkers());
   const fileRef = useRef<HTMLInputElement>(null);
@@ -96,6 +101,24 @@ export default function SettingsPage() {
     }
   };
 
+  const testConnection = async () => {
+    setConnBusy(true);
+    setConnMsg("");
+    try {
+      const target = apiUrl("/api/health");
+      const res = await fetch(target, { signal: AbortSignal.timeout(5000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as { version?: string };
+      setConnMsg(`已连接：PC 后端 v${data.version ?? "?"}（${target}）`);
+    } catch (err) {
+      setConnMsg(
+        `无法连接（${err instanceof Error ? err.message : String(err)}）：请确认 PC 后端已启动、手机与 PC 在同一 Wi-Fi，地址形如 http://192.168.x.x:8000`
+      );
+    } finally {
+      setConnBusy(false);
+    }
+  };
+
   useEffect(() => {
     void (async () => {
       const s = await getLearningSettings();
@@ -104,6 +127,7 @@ export default function SettingsPage() {
       setReviewLimit(String(s.dailyReviewLimit));
       setChatRounds(String(await getSetting<number>("chatContextRounds", 10)));
       setPersist(await getPersistStatus());
+      setApiBaseInput(getApiBase());
     })();
   }, []);
 
@@ -139,7 +163,8 @@ export default function SettingsPage() {
   const doExport = async () => {
     const file = await buildExportFile();
     const name = exportFileName();
-    downloadExport(file, name);
+    const saved = await downloadExport(file, name);
+    void saved;
     setMarkers(getMarkers());
     toast(`已导出 ${name}`);
   };
@@ -415,6 +440,52 @@ export default function SettingsPage() {
             清除全部学习数据
           </button>
         </div>
+      </section>
+
+      <section className="rounded-card border border-border bg-surface p-4">
+        <h2 className="text-sm font-medium">连接（手机 / PWA）</h2>
+        <p className="mt-1 text-xs text-muted">
+          PC 浏览器默认同源无需填写；手机 App / PWA 需填写 PC 后端地址（局域网），如 <code>http://192.168.1.23:8000</code>。替换后立即生效，无需重建。
+        </p>
+        <div className="mt-3 flex flex-wrap items-end gap-2 text-sm">
+          <label className="block min-w-[260px] flex-1">
+            PC 后端地址
+            <input
+              value={apiBaseInput}
+              onChange={(e) => {
+                setApiBaseInput(e.target.value);
+                setConnMsg("");
+              }}
+              placeholder="http://192.168.x.x:8000（留空=同源）"
+              className="mt-1 w-full rounded-btn border border-border bg-bg px-3 py-1.5 text-sm"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => void testConnection()}
+            disabled={connBusy}
+            className="rounded-btn border border-border px-3 py-1.5 text-sm text-muted hover:bg-bg hover:text-text disabled:opacity-50"
+          >
+            {connBusy ? "检测中…" : "测试连接"}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setApiBase(apiBaseInput);
+              toast(apiBaseInput.trim() ? "已保存 PC 地址（下次请求生效）" : "已清除，使用同源");
+              setConnMsg("");
+            }}
+            className="rounded-btn bg-primary px-3 py-1.5 text-sm text-primary-fg"
+          >
+            保存
+          </button>
+        </div>
+        {connMsg && (
+          <p className={`mt-2 text-xs ${connMsg.startsWith("已连接") ? "text-success" : "text-danger"}`}>{connMsg}</p>
+        )}
+        {!getApiBase() && (
+          <p className="mt-2 text-[11px] text-amber-600">提示：手机端留空表示同源——App 内同源地址无后端，请填写 PC 局域网地址后再使用对话/听力转写等联网功能。</p>
+        )}
       </section>
 
       <Modal

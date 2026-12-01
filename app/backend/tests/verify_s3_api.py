@@ -148,7 +148,7 @@ def main() -> None:
     try:
         wait_health()
         status, health = http("GET", "/api/health")
-        assert status == 200 and health["version"] == "0.5.0", health
+        assert status == 200 and health["version"] == "0.6.0", health
         print("health: OK (v%s)" % health["version"])
 
         status, view = http("GET", "/api/settings/resources")

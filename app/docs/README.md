@@ -1,6 +1,6 @@
 # Chinese-English Talker · 使用说明（S5 · 单词 + 听力 + 对话 + 语音 + 同步）
 
-> 阶段：S0 底座 → S1 单词 → S2 听力 → S1.5 三环节（错题本）→ S3 对话文字 → S4 语音对话 → **S5 打通与同步** · 应用版本 0.5.0 · 契约 V0.2.0
+> 阶段：S0 底座 → S1 单词 → S2 听力 → S1.5 三环节（错题本）→ S3 对话文字 → S4 语音对话 → S5 打通与同步 → **S6 安卓封装与打包** · 应用版本 0.6.0 · 契约 V0.2.0
 > 本文件说明环境准备、启动/停止、功能入口、自测清单与常见问题。完整阶段记录见 `WorkLog/Logs/`。
 
 ## 1. 目录结构
@@ -90,7 +90,7 @@ S2 起支持手机浏览器（同一 Wi-Fi/热点）访问：
 | 对话（S3） | `/chat` | 6 场景（六级口语/考研复试/日常口语/旅行生活/学术讨论/单词复习）、最近会话、翻译练习入口（PC 端） |
 | 对话房间 | `/chat/:scene` | SSE 流式对话、[显示中文]、[纠错 ★]、[翻译此句]、目标词高亮与计数、[换一批]、历史会话；**🎤 点击录音 → ASR 回填（可编辑）**、**语音回复开关（自动播报）/ 每条消息 🔊 重听**（S4，PC/手机同构） |
 | 翻译练习 | `/chat/translate` | 中→英 / 英→中、四级/六级/考研、内置题库 + [AI 换题]、批改（得分/错误点/参考译文/考点） |
-| 设置 | `/settings` | 外观 / 学习 / 对话（上下文轮数 + **语音 TTS：音色/语速**，PC）/ **模型**（PC：LLM 三来源、llama.cpp 启停、Ollama 检测、ASR 目录）/ 数据（**导入导出（learning-export-YYYY-MM-DD.json）**、手机↔PC 同步说明（可折叠）、清除学习数据、存储持久化状态与备份提醒） |
+| 设置 | `/settings` | 外观 / 学习 / 对话（上下文轮数 + **语音 TTS：音色/语速**，PC）/ **模型**（PC：LLM 三来源、llama.cpp 启停、Ollama 检测、ASR 目录）/ 数据（**导入导出（learning-export-YYYY-MM-DD.json）**、手机↔PC 同步说明（可折叠）、清除学习数据、存储持久化状态与备份提醒）/ **连接（手机/PWA：PC 后端地址 + 测试连接）** |
 
 > 手机端（<768px 响应式）：单词、听力（素材库导入/精听/听写）、设置；下载/转写/片段库/导出/对话/模型提示"PC 端可用"。
 
@@ -158,10 +158,15 @@ S2 起支持手机浏览器（同一 Wi-Fi/热点）访问：
 ## 9. 契约与版本
 
 - 契约版本：`app/shared/contracts/version.json`（**V0.2.0**，未变；S4 新增 /api/asr、/api/tts、/api/tts/voices、/api/settings/tts 属新增接口，数据契约不变；S5 无接口变更）；
-- 应用版本：**0.5.0**（`main.py APP_VERSION` / `app/__init__.py` / `config.py` / `package.json` / `version.json`）；
+- 应用版本：**0.6.0**（`main.py APP_VERSION` / `app/__init__.py` / `config.py` / `package.json` / `version.json`）；
 - 字段权威：`app/shared/contracts/contract.md`（Transcript/Line/Word、WordRecord、Card、ReviewLog、Deck、MaterialManifest、Message）。
 - 语音（S4）：TTS 用 edge-tts 在线合成（`config.json` `tts.voice/rate`，默认 `en-US-AriaNeural`/1.0）；ASR 短语音（`/api/asr`）固定 **CPU int8**（8GB 显存与 llama.cpp 不冲突，全局串行）；S2 长转写仍按 `asr.device` 走 GPU。
 - 同步（S5）：学习数据仅存本机 IndexedDB，手动导出/导入（合并语义：日志按 (cardKey, 时间) 去重、卡片由合并日志重放重建、自定义词书并集、错题本取 max/较新；导入前自动快照）；生词本不参与导出、不计入学习进度（转入词书后才建卡）。
 
+## 10. 安卓 App / PWA（S6）
 
+- 安卓 App：Capacitor 工程见 `app/frontend/android`；构建步骤见 [`打包说明.md`](./打包说明.md)（需 Android SDK；本机执行 `app\scripts\build-apk.bat` 出 debug APK）；
+- 手机连接 PC：PC 运行 `dev.bat`（后端 :8000 监听局域网）→ App 设置→**连接（手机）** 填 `http://<PC-IP>:8000` → [测试连接] → [保存]；
+- 手机端仅单词/听力/设置三页（对话入口不出现，直接访问会自动回到单词页）；原生端导出写入 App 文档目录并弹系统分享面板；
+- PWA：PC 浏览器（Chrome/Edge）打开后可从地址栏安装；局域网 http 页面无法安装 PWA，手机安装体验以 APK 为准。
 

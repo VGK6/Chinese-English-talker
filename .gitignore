@@ -31,6 +31,18 @@ out-resources/ecdict-sqlite-28/
 # S2 起：后端素材库/片段/转写/下载数据（用户数据，不入 git）
 app/backend/library/
 
+# S6 起：Capacitor / Android 工程构建产物与本地环境（源码入 git，产物不入）
+app/frontend/android/.gradle/
+app/frontend/android/build/
+app/frontend/android/app/build/
+app/frontend/android/app/release/
+app/frontend/android/local.properties
+app/frontend/android/.idea/
+app/frontend/android/app/src/main/assets/public/
+app/frontend/android/app/src/main/assets/capacitor.config.json
+*.jks
+*.keystore
+
 # 现有项目用户数据（音频/模型/会话，不入库）
 out-resources/English/library/
 out-resources/English/models/

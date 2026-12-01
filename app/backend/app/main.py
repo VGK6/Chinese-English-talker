@@ -19,7 +19,7 @@ from .routers import align, asr, chat, clips, correct, cut, download, materials,
 from .services import llama_server
 
 APP_NAME = "Chinese-English Talker"
-APP_VERSION = "0.5.0"
+APP_VERSION = "0.6.0"
 
 logger = logging.getLogger(__name__)
 
@@ -44,9 +44,15 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title=APP_NAME, version=APP_VERSION, lifespan=lifespan)
 
+# S6：放行 Capacitor WebView 源（手机局域网访问 PC 后端；PC 浏览器源仍来自 config.json）
+_cors_origins = list(app_config.load_config()["server"]["cors_origins"])
+for _origin in ("http://localhost", "https://localhost", "capacitor://localhost"):
+    if _origin not in _cors_origins:
+        _cors_origins.append(_origin)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=app_config.load_config()["server"]["cors_origins"],
+    allow_origins=_cors_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )

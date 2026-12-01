@@ -13,6 +13,7 @@ import ImportPackageDialog from "../components/listening/ImportPackageDialog";
 import Modal from "../components/Modal";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { toast } from "../components/Toast";
+import { saveBlob } from "../lib/save-blob";
 
 type SortKey = "created" | "title" | "duration";
 
@@ -155,16 +156,13 @@ export default function ListeningPage() {
     try {
       const res = await api.exportPackage([material.id]);
       const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `material-${material.id}.zip`;
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      const saved = await saveBlob(blob, `material-${material.id}.zip`);
       // S5（蓝图 §4.5 风险）：素材包体积大时提示可拆分/传输较慢
       const mb = blob.size / (1024 * 1024);
       if (mb >= 50) {
         toast(`已导出素材包（${mb.toFixed(0)}MB，体积较大：传输可能较慢，可只导出所需素材）`);
+      } else if (saved.native) {
+        toast("素材包已保存（可在系统分享面板选择保存位置）");
       } else {
         toast("已导出素材包");
       }

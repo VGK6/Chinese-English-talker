@@ -7,10 +7,10 @@ const TAB_ITEMS = [
   { to: "/settings", label: "设置", icon: Settings },
 ] as const;
 
-/** 手机底部 TabBar（<768px，蓝图 §2.1：三项；对话入口不出现） */
+/** 手机底部 TabBar（<768px，蓝图 §2.1：三项；对话入口不出现；S6 适配安全区） */
 export default function BottomTabBar() {
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-20 flex border-t border-border bg-surface md:hidden">
+    <nav className="fixed inset-x-0 bottom-0 z-20 flex border-t border-border bg-surface pb-[env(safe-area-inset-bottom)] md:hidden">
       {TAB_ITEMS.map(({ to, label, icon: Icon }) => (
         <NavLink
           key={to}

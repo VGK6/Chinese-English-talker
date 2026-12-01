@@ -17,9 +17,10 @@ import {
   type MergePlan,
 } from "./merge";
 import { newCardRow } from "./srs";
+import { saveBlob } from "./save-blob";
 
 const SNAPSHOT_ID = "pre-import";
-const APP_VERSION = "0.5.0";
+const APP_VERSION = "0.6.0";
 
 /** S5：导出文件名带日期（蓝图 §4.5/验收 §8.3）——learning-export-YYYY-MM-DD.json */
 export function exportFileName(date: Date = new Date()): string {
@@ -55,14 +56,10 @@ export async function buildExportFile(): Promise<ExportFile> {
   };
 }
 
-export function downloadExport(file: ExportFile, filename = exportFileName()): void {
+/** S6：导出下载（浏览器 anchor；Android 原生走 Filesystem+Share，见 save-blob） */
+export async function downloadExport(file: ExportFile, filename = exportFileName()): Promise<void> {
   const blob = new Blob([JSON.stringify(file, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  await saveBlob(blob, filename);
 }
 
 interface SnapshotData {

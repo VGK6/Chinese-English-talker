@@ -20,7 +20,7 @@ LOG_DIR = BACKEND_DIR / "logs"
 DEFAULT_CONFIG: dict[str, Any] = {
     "app": {
         "name": "Chinese-English Talker",
-        "version": "0.5.0",
+        "version": "0.6.0",
     },
     "server": {
         "host": "127.0.0.1",
