@@ -28,7 +28,7 @@
 - 应用版本 0.6.0（六处一致：__init__/main.py APP_VERSION/config.py/package.json/version.json frontend+backend），契约 V0.2.0（无契约变更）；
 - 已有文档：app/docs/README.md（使用说明完整）、app/docs/打包说明.md（技术打包流程 71 行）、build-apk.bat（4 步构建脚本 + 失败提示）；T10 判定 §7 验收「D 文档齐全、安装说明可复现」PASS（技术层）；
 - **release-version/ 为空**——本窗口核心缺口（对外发布文档目录）；
-- 本机已有 Android SDK 目录 **D:\Dev\android-sdk（但为 2014~2019 老版：android-29 / build-tools 29.0.3 / platform-tools 29.0.6 / 无 cmdline-tools）**，不满足工程要求（compileSdk 37、AGP 9.4.1、Gradle 9.8.2、Capacitor 9）；ANDROID_HOME/JAVA_HOME 均未设置；系统默认 Java 24，另有 JDK 21（C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot）；能连 adb 但无设备；磁盘充足（D 407GB / C 74GB）。→ APK 构建前需先补装 SDK 组件（新 cmdline-tools + platforms;android-37 + build-tools + platform-tools 更新，见六、用户准备清单）；D 窗口不伪造构建结果。
+- **Android SDK（2026-12-02 复核更新）**：D:\Dev\android-sdk 的旧组件（platforms/build-tools/platform-tools）已清空，现仅有 **cmdline-tools 22.0**（D:\Dev\android-sdk\cmdline-tools\bin\sdkmanager.bat 可用，需 --sdk_root=D:\Dev\android-sdk 或移动到 cmdline-tools\latest\）；ANDROID_HOME 已设系统级=D:\Dev\android-sdk；**JAVA_HOME 未设**（系统默认 Java 24，JDK 21 已就绪于 C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot）；**platforms/build-tools/platform-tools 尚未安装**（adb 无、无设备）。→ 构建前需：设 JAVA_HOME=JDK21、用 sdkmanager 装 platform-tools + platforms;android-37 + build-tools（37.x）、建 local.properties 或依赖 ANDROID_HOME。D 窗口沙箱内无法写 D:\Dev 与 ~\.gradle，补装/构建需用户执行或授权提权。
 - 已知问题汇总（均低/信息级，接受为遗留）：T07 遗留（S3-01/02/03/04/12）、T08 遗留（S4-01/02/04/05/07/08）、T09 遗留 7 条（S5-*）、S6-01~07（S6-01 测试连接用已保存地址、S6-02 sync 行尾 churn、S6-03 versionName 1.0、S6-05 precache 重复、S6-06 同源无后端降级提示、S6-07 局域网 origin 需真机确认）；均不阻断发布，写入「已知问题与限制」。
 
 三、交付范围
