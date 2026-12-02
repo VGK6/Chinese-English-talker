@@ -17,7 +17,7 @@ import Modal from "../components/Modal";
 import ConfirmDialog from "../components/ConfirmDialog";
 import ModelSettingsSection from "../components/ModelSettingsSection";
 import { toast } from "../components/Toast";
-import { getApiBase, joinApiUrl, setApiBase } from "../lib/api-base";
+import { fetchSecurityStatus, generateApiToken, getApiBase, getApiToken, joinApiUrl, setApiBase, setApiToken, type SecurityStatus } from "../lib/api-base";
 import { getTtsSettings, listTtsVoices, saveTtsSettings, type TtsVoice } from "../lib/chat-api";
 import { percentFromVoiceRate, voiceRateFromPercent } from "../lib/voice";
 
@@ -54,6 +54,10 @@ export default function SettingsPage() {
   const [syncHelpOpen, setSyncHelpOpen] = useState(false);
   // S6：连接（手机）——PC 后端地址
   const [apiBaseInput, setApiBaseInput] = useState("");
+  // S6.6：访问令牌（lan 模式）与后端安全状态
+  const [apiTokenInput, setApiTokenInput] = useState("");
+  const [security, setSecurity] = useState<SecurityStatus | null>(null);
+  const [tokenBusy, setTokenBusy] = useState(false);
   const [connBusy, setConnBusy] = useState(false);
   const [connMsg, setConnMsg] = useState("");
   const [persist, setPersist] = useState<PersistStatus | null>(null);
@@ -101,6 +105,25 @@ export default function SettingsPage() {
     }
   };
 
+  /** S6.6：生成新令牌（仅本机可用）→ 回填输入框，需点 [保存] 才写入本机 */
+  const rotateToken = async () => {
+    setTokenBusy(true);
+    try {
+      const token = await generateApiToken();
+      setApiTokenInput(token);
+      setConnMsg(`已生成新令牌（${token.slice(0, 6)}…）：点 [保存] 后本机生效，并把完整令牌填到手机`);
+      try {
+        setSecurity(await fetchSecurityStatus());
+      } catch {
+        /* noop */
+      }
+    } catch (err) {
+      toast(err instanceof Error ? err.message : String(err));
+    } finally {
+      setTokenBusy(false);
+    }
+  };
+
   const testConnection = async () => {
     setConnBusy(true);
     setConnMsg("");
@@ -130,6 +153,12 @@ export default function SettingsPage() {
       setChatRounds(String(await getSetting<number>("chatContextRounds", 10)));
       setPersist(await getPersistStatus());
       setApiBaseInput(getApiBase());
+      setApiTokenInput(getApiToken());
+      try {
+        setSecurity(await fetchSecurityStatus());
+      } catch {
+        setSecurity(null);
+      }
     })();
   }, []);
 
@@ -471,11 +500,42 @@ export default function SettingsPage() {
           >
             {connBusy ? "检测中…" : "测试连接"}
           </button>
+        </div>
+        <div className="mt-2 flex flex-wrap items-end gap-2 text-sm">
+          <label className="block min-w-[260px] flex-1">
+            访问令牌（lan 模式必填）
+            <input
+              value={apiTokenInput}
+              onChange={(e) => {
+                setApiTokenInput(e.target.value);
+                setConnMsg("");
+              }}
+              placeholder="PC 上 dev.bat lan 启动时打印；本机/同源留空"
+              className="mt-1 w-full rounded-btn border border-border bg-bg px-3 py-1.5 font-mono text-xs"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => void rotateToken()}
+            disabled={tokenBusy}
+            className="rounded-btn border border-border px-3 py-1.5 text-sm text-muted hover:bg-bg hover:text-text disabled:opacity-50"
+          >
+            {tokenBusy ? "生成中…" : "生成令牌"}
+          </button>
           <button
             type="button"
             onClick={() => {
               setApiBase(apiBaseInput);
-              toast(apiBaseInput.trim() ? "已保存 PC 地址（下次请求生效）" : "已清除，使用同源");
+              setApiToken(apiTokenInput);
+              toast(
+                apiTokenInput.trim()
+                  ? "已保存 PC 地址与访问令牌（下次请求生效）"
+                  : apiBaseInput.trim()
+                    ? "已保存 PC 地址（未设置令牌：仅本机/lan 关闭时可用）"
+                    : "已清除，使用同源"
+              );
               setConnMsg("");
             }}
             className="rounded-btn bg-primary px-3 py-1.5 text-sm text-primary-fg"
@@ -483,8 +543,20 @@ export default function SettingsPage() {
             保存
           </button>
         </div>
+        <p className="mt-2 text-[11px] text-muted">
+          {security
+            ? `模式：${security.lan_mode ? "局域网(lan)" : "本机"} · 令牌：${security.token_set ? "已设置" : "未设置"}${
+                security.rate_limit_per_min > 0 ? ` · 限流：${security.rate_limit_per_min} 次/分钟` : " · 限流：关闭"
+              }`
+            : "模式：读取中…"}
+        </p>
         {connMsg && (
           <p className={`mt-2 text-xs ${connMsg.startsWith("已连接") ? "text-success" : "text-danger"}`}>{connMsg}</p>
+        )}
+        {security?.lan_mode && !getApiToken() && (
+          <p className="mt-2 text-[11px] text-amber-600">
+            提示：当前后端是 lan 模式——手机/其他设备访问必须填写访问令牌（PC 本机访问无需令牌）。
+          </p>
         )}
         {!getApiBase() && (
           <p className="mt-2 text-[11px] text-amber-600">提示：手机端留空表示同源——App 内同源地址无后端，请填写 PC 局域网地址后再使用对话/听力转写等联网功能。</p>
@@ -548,7 +620,7 @@ export default function SettingsPage() {
                 {importData.file.source.appVersion ? `（v${importData.file.source.appVersion}）` : ""} · 导出时间：
                 {new Date(importData.file.exportedAt).toLocaleString("zh-CN")} · 文件版本 {importData.file.version}
               </div>
-              {!/^0\.[2-9]\./.test(importData.file.version) && (
+              {!Array.isArray(importData.file.wrongWords) && (
                 <div className="mb-1 text-amber-600">旧版文件（不含错题本），错题本按 0 条处理</div>
               )}
               <div>新增日志 {importData.plan.newLogCount} 条 · 重复跳过 {importData.plan.duplicateLogCount} 条</div>

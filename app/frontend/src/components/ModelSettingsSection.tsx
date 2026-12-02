@@ -292,6 +292,9 @@ export default function ModelSettingsSection() {
                 className="mt-1 w-full rounded-btn border border-border bg-bg px-2 py-1.5"
               />
             </label>
+            <p className="text-[11px] text-muted sm:col-span-2">
+              安全提示（S6.6）：修改服务地址后必须重新输入 API Key（后端会拒绝"改地址 + 沿用已保存密钥"，防止密钥被转发到其他服务器）。
+            </p>
           </div>
         )}
 

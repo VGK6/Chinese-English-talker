@@ -104,6 +104,31 @@ def main() -> None:
         except ValueError:
             pass
 
+        # 5b) S6.6（SEC-02）：manifest.id 路径穿越必须被拒绝，且库根之外不得落文件
+        lib_root = Path(cfg["listen"]["library_root"]).resolve()
+        escape_dir = tmp / "escape_s66"
+        trav = io.BytesIO()
+        with zipfile.ZipFile(trav, "w") as zf:
+            for bad_id in ("mat-../../escape_s66", "mat-abc", "mat-../x", "MAT-1234ABCD"):
+                zf.writestr(f"audio/{bad_id.replace('/', '_')}.mp3", b"x")
+            zf.writestr(
+                "manifest.json",
+                '{"format":"listen-material","version":"0.1.0","materials":['
+                '{"id":"mat-../../escape_s66","audio":"audio/mat-.._.._escape_s66.mp3","transcript":null,"durationMs":0,"sourceTag":"other","tags":[],"title":"t1"},'
+                '{"id":"mat-abc","audio":"audio/mat-abc.mp3","transcript":null,"durationMs":0,"sourceTag":"other","tags":[],"title":"t2"},'
+                '{"id":"mat-../x","audio":"audio/mat-.._x.mp3","transcript":null,"durationMs":0,"sourceTag":"other","tags":[],"title":"t3"},'
+                '{"id":"MAT-1234ABCD","audio":"audio/MAT-1234ABCD.mp3","transcript":null,"durationMs":0,"sourceTag":"other","tags":[],"title":"t4"}'
+                "]}",
+            )
+        trav_result = svc.import_zip(cfg, trav.getvalue())
+        assert trav_result["imported"] == [], trav_result
+        assert len(trav_result["errors"]) == 4, trav_result
+        assert not escape_dir.exists(), "id 穿越不应在素材库外创建目录"
+        outside = [p for p in tmp.rglob("*escape*")]
+        assert outside == [], outside
+        assert not (lib_root.parent / "escape_s66").exists()
+        assert not any(lib_root.rglob("*escape*")), "库内也不应出现穿越目录"
+
         # 6) 删除素材（连同转写与片段）
         svc.delete_material(cfg, material["id"])
         assert svc.get_material(cfg, material["id"]) is None

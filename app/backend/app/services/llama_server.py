@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from ..config import DATA_DIR, LOG_DIR, resources
+from ..security import exe_name_ok, lan_mode, path_allowed
 
 _PID_FILE = DATA_DIR / "llama-server.pid"
 _LOG_FILE = LOG_DIR / "llama-server.log"
@@ -157,6 +158,14 @@ def start(cfg: dict[str, Any]) -> dict[str, Any]:
         exe = found[0] if found else ""
     if not exe or not Path(exe).is_file():
         raise RuntimeError("未找到 llama-server.exe：请在 设置→模型 选择引擎路径或点[自动探测]")
+    # S6.6（SEC-03）：只允许 llama-server 本体，禁止借该接口拉起任意可执行文件
+    if not exe_name_ok(exe):
+        raise RuntimeError("引擎路径必须是 llama-server（llama-server.exe），已拒绝启动其他可执行文件")
+    # S6.6（SEC-03）：lan 模式下引擎必须位于允许目录（D:\llamacpp / %LOCALAPPDATA%\llamacpp / 模型目录 / backend）
+    if lan_mode(cfg) and not path_allowed(cfg, exe):
+        raise RuntimeError(
+            "局域网(lan)模式限制：引擎路径必须位于允许目录（D:\\llamacpp、%LOCALAPPDATA%\\llamacpp、模型目录或程序目录）"
+        )
     model = _resolve_model_path(cfg)
     if not model.is_file():
         raise RuntimeError(f"未找到模型文件：{model}（请在 设置→模型 扫描模型目录并选择模型）")

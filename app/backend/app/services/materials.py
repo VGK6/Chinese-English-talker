@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import shutil
 import sqlite3
 import uuid
@@ -24,6 +25,9 @@ from ..schema import CONTRACT_VERSION, Transcript
 from . import cutter
 
 SOURCE_TAGS = {"cet4", "cet6", "kaoyan", "other"}
+
+# S6.6（SEC-02）：素材包 manifest 的 id 白名单（与服务端生成规则一致：mat-<8 位十六进制>）
+_MATERIAL_ID_RE = re.compile(r"mat-[a-f0-9]{8}")
 
 
 def _now() -> str:
@@ -298,6 +302,24 @@ def _validate_member(name: str, prefix: str) -> None:
         raise ValueError(f"素材包内路径非法：{name}")
 
 
+def _is_material_id(value: str) -> bool:
+    """S6.6（SEC-02）：id 必须严格匹配 `mat-<8 位十六进制>`（拒绝 `..`、分隔符、任意字符）。"""
+    return bool(_MATERIAL_ID_RE.fullmatch(str(value or "")))
+
+
+def _material_path(cfg: dict, material_id: str, filename: str) -> Path:
+    """拼接素材文件路径并做库根包含校验（防 `..` 越界写）。"""
+    root = library_root(cfg).resolve()
+    target = (root / "materials" / material_id / filename).resolve()
+    try:
+        inside = target == root or target.is_relative_to(root)
+    except (OSError, RuntimeError):
+        inside = False
+    if not inside:
+        raise ValueError("目标路径越界（不允许写入素材库之外的路径）")
+    return target
+
+
 def import_zip(cfg: dict, data: bytes) -> dict:
     """导入素材包：manifest 校验 → 按 id 去重 → 落盘入库。"""
     ensure_dirs(cfg)
@@ -323,7 +345,7 @@ def import_zip(cfg: dict, data: bytes) -> dict:
     for item in items:
         try:
             material_id = str(item.get("id") or "")
-            if not material_id.startswith("mat-"):
+            if not _is_material_id(material_id):
                 errors.append(f"id 非法：{material_id}")
                 continue
             if get_material(cfg, material_id) is not None:
@@ -334,7 +356,7 @@ def import_zip(cfg: dict, data: bytes) -> dict:
             audio_bytes = zf.read(audio_member)
             ext = Path(audio_member).suffix.lower() or ".mp3"
             rel = f"materials/{material_id}/audio{ext}"
-            dest = library_root(cfg) / rel
+            dest = _material_path(cfg, material_id, f"audio{ext}")
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(audio_bytes)
             duration_ms = cutter.get_duration_ms(cfg, dest)
@@ -345,8 +367,9 @@ def import_zip(cfg: dict, data: bytes) -> dict:
                 transcript_text = zf.read(str(transcript_member)).decode("utf-8")
                 Transcript.model_validate_json(transcript_text)  # 校验结构
                 transcript_rel = f"materials/{material_id}/transcript.json"
-                (library_root(cfg) / transcript_rel).parent.mkdir(parents=True, exist_ok=True)
-                (library_root(cfg) / transcript_rel).write_text(transcript_text, encoding="utf-8")
+                transcript_dest = _material_path(cfg, material_id, "transcript.json")
+                transcript_dest.parent.mkdir(parents=True, exist_ok=True)
+                transcript_dest.write_text(transcript_text, encoding="utf-8")
             now = _now()
             with _conn() as conn:
                 conn.execute(

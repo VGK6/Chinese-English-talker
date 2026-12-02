@@ -1,7 +1,8 @@
 # Chinese-English Talker · 使用说明（S5 · 单词 + 听力 + 对话 + 语音 + 同步）
 
-> 阶段：S0 底座 → S1 单词 → S2 听力 → S1.5 三环节（错题本）→ S3 对话文字 → S4 语音对话 → S5 打通与同步 → S6 安卓封装与打包 → **S6.5 手机端修复（发音/播放/返回键/手机独立下载与本地素材库）** · 应用版本 0.7.0 · 契约 V0.2.0
+> 阶段：S0 底座 → S1 单词 → S2 听力 → S1.5 三环节（错题本）→ S3 对话文字 → S4 语音对话 → S5 打通与同步 → S6 安卓封装 → S6.5 手机端修复 → **S6.6 安全加固** · 应用版本 **0.7.1** · 契约 V0.2.0
 > 本文件说明环境准备、启动/停止、功能入口、自测清单与常见问题。完整阶段记录见 `WorkLog/Logs/`。
+> 说明：**安装/运行的完整步骤以 `release-version/<版本>/02-安装与运行.md` 为唯一权威源**（本文件只保留开发视角的速查与自测，避免多处漂移）。
 
 ## 1. 目录结构
 
@@ -57,24 +58,22 @@ python -m venv .venv
 
 | 操作 | 命令 | 说明 |
 | --- | --- | --- |
-| 一键启动 | `app\scripts\dev.bat` | 后端 :8000（仅本机）→ 前端 :5173 → 打开浏览器；PID 写入 `app\scripts\pids\` |
-| 一键启动（手机可直连后端） | `app\scripts\dev.bat lan` | 后端绑 `0.0.0.0:8000`（S6.5 · D-01）：手机 App 可把 设置→连接 指向 `http://<PC-IP>:8000`；需防火墙放行 8000 |
+| 一键启动（仅本机） | `app\scripts\dev.bat` | 后端 :8000、前端 :5173 **都只绑 127.0.0.1**（S6.6：局域网不可访问）；PID 写入 `app\scripts\pids\` |
+| 一键启动（局域网+令牌） | `app\scripts\dev.bat lan` | 前端/后端监听 `0.0.0.0`，控制台打印**访问令牌**与局域网地址；非本机请求必须带令牌 |
 | 一键停止 | `app\scripts\stop.bat` | 按 PID 树结束 + 端口兜底清理 |
 
-访问：<http://127.0.0.1:5173>（接口：<http://127.0.0.1:8000/api/health>）
+访问：<http://127.0.0.1:5173>（接口：<http://127.0.0.1:8000/api/health>，应返回 `version: 0.7.1`）
 
-## 4.1 手机访问（FIX-05a / 蓝图 v2.3 §5.6）
+> 首次安装、模型/ASR 目录、防火墙、APK 签名等完整步骤见 `release-version/<版本>/02-安装与运行.md`（唯一权威源）。
 
-S2 起支持手机浏览器（同一 Wi-Fi/热点）访问：
+## 4.1 手机访问（S6.6：需显式 `lan` + 访问令牌）
 
 1. 手机与电脑连接**同一个 Wi-Fi 或热点**；
-2. 运行 `app\scripts\dev.bat`，启动输出中会列出**手机访问候选地址**（含网卡名），形如：
-   `[dev]   http://192.168.1.23:5173   (adapter: WLAN)`；
+2. PC 运行 `app\scripts\dev.bat lan` → 控制台打印局域网访问地址（含网卡名）与**访问令牌**（32 位十六进制）；
    优先选择 **WLAN / 热点** 网卡的地址（虚拟网卡如 VMware/VPN 通常不可用）；
-3. Windows 防火墙首次可能弹窗询问是否允许 Node.js 访问网络 → **允许**（入站 5173）；若未弹窗，可手动在「Windows Defender 防火墙 → 允许应用通过防火墙」中放行 Node.js，或管理员执行：
-   `netsh advfirewall firewall add rule name="CET Talker 5173" dir=in action=allow protocol=TCP localport=5173`；
-4. 手机浏览器打开 `http://<电脑局域网IP>:5173` 即可使用网页版听力（素材包导入/精听/听写）；`/api` 由前端开发服务器代理，手机无需直连 8000；
-5. 若要让**手机 App（APK）**直连 PC 后端（在线听 PC 素材/在线转写），用 `dev.bat lan` 启动并放行 8000 入站，再在 App 设置→连接 填 `http://<PC-IP>:8000`（S6.5 · D-01）；
+3. Windows 防火墙需放行 Node.js（入站 5173）与 Python（入站 8000）；
+4. 手机浏览器打开 `http://<电脑局域网IP>:5173`：页面内 `/api` 请求需要令牌 → 在 **设置→连接** 填「访问令牌」（PC 本机不需要）；
+5. 手机 App（APK）：设置→连接 填 `http://<PC-IP>:8000` + 访问令牌 → [测试连接] → [保存]；
 6. 说明：局域网 http 页面**无法安装 PWA**（安全上下文限制），真机安装体验以 APK 为准；转写/编辑/译文/删除/片段库/对话等 PC 专属操作在手机端隐藏或提示；**手机端可自己下载素材并离线精听/听写**（不需要连 PC，见 §10）。
 
 ## 5. 功能入口（当前阶段）
@@ -119,7 +118,10 @@ S2 起支持手机浏览器（同一 Wi-Fi/热点）访问：
 18. S6.5 手机端（真机/APK）：单词 🔊 发音正常（系统 TTS，离线可用；语速设置生效；无英文语音包时提示明确）；
 19. S6.5 播放：连 PC 后精听/听写有声、循环/倍速正常；未连接时播放器显示「未连接 PC」提示（不再静默无声）；听写页直接进入/刷新后「播放本句」有声；
 20. S6.5 手机独立下载：下载页搜索（Internet Archive）→ [下载] → 进度 → 完成提示 → 听力页「本地素材」可见 → 精听播放/变速/循环；导入字幕（.srt/.json）后可离线逐句精听与听写；删除本地素材同时清听写进度；容量不足/断网有明确提示；
-21. S6.5 返回键：`/words`、`/listening`、`/settings` 按返回退出 App；精听/听写/下载等子页按返回上一级（无历史时回所属一级页）；**0.7.0 APK 需用户/D 窗口构建**（本窗口不构建，步骤见 `打包说明.md`）。
+21. S6.5 返回键：`/words`、`/listening`、`/settings` 按返回退出 App；精听/听写/下载等子页按返回上一级（无历史时回所属一级页）；**0.7.0+ APK 需用户/D 窗口构建**（本窗口不构建，步骤见 `打包说明.md`）。
+22. S6.6 默认零暴露：`dev.bat` 启动后，用本机局域网 IP 访问 `:5173`、`:8000` 应失败（仅 127.0.0.1 可达）；
+23. S6.6 令牌：`dev.bat lan` → 控制台打印令牌 → 手机（或本机用局域网 IP）不带令牌访问 `/api/materials` → 401；带 `X-Auth-Token`（或 `?token=`）→ 200；PC 本机访问无令牌 → 200；设置→连接 [生成令牌] 后旧令牌立即失效；
+24. S6.6 限流与文档：连续快速请求超过 120 次/分钟 → 429「请求过于频繁」；lan 模式下访问 `/docs`、`/openapi.json` → 404；`POST /api/settings/resources` 改 `cloud.base_url` 但沿用掩码 key → 400；`/api/models/llama/start` 指向非 `llama-server.exe` → 400。后端自测：`tests/test_s6_6_security.py`（37 项）。
 
 ## 7. 常见问题
 
@@ -133,7 +135,11 @@ S2 起支持手机浏览器（同一 Wi-Fi/热点）访问：
 | 精听无字幕 | PC 素材未转写：回素材库点 [转写]（PC 端）；**本地素材未导入字幕：本地素材卡 [导入字幕]（.srt/.json）** |
 | 手机单词点 🔊 提示"不支持发音"/无声音 | 0.7.0 起手机走系统 TTS：确认系统「文字转语音」已安装英文语音包、媒体音量未静音；仍失败会 toast「系统未安装英文语音」 |
 | 手机精听/听写无声 | 手机端不再静默：播放器顶部会显示「未连接 PC」（去 设置→连接 填地址，PC 用 `dev.bat lan` 启动）或「本地音频不可用」；也可直接用本地素材离线听 |
-| 手机返回键退不出 App（0.6.0） | 0.7.0 已修复：一级页（单词/听力/设置）按返回即退出；请重装 0.7.0 APK |
+| 手机返回键退不出 App（0.6.0） | 0.7.0 已修复：一级页（单词/听力/设置）按返回即退出；请重装 0.7.0+ APK |
+| 手机/浏览器访问 PC 提示 401「访问令牌缺失或错误」 | 后端处于 lan 模式：PC 用 `dev.bat lan` 启动时控制台打印的令牌，填到 设置→连接→访问令牌→[保存]；本机（127.0.0.1）访问不需要令牌 |
+| 提示「请求过于频繁」 | per-IP 限流（默认 120 次/分钟）：稍等再试；批量操作可临时把 `backend/config.json` 的 `server.rate_limit_per_min` 调大或设 0 关闭 |
+| 局域网连接不上 | S6.6 起默认只监听本机：需 `dev.bat lan`；并放行防火墙 5173/8000 |
+| 改模型服务地址报「需重新输入 API Key」 | 安全策略：改 `base_url` 必须重输 key（防止已存 key 被转发到别的服务器） |
 | 修改前端端口后接口跨域 | 同步修改 `app/backend/config.json` 的 `server.cors_origins`（T01-02） |
 | 下载失败 | 该源网络不可达或链接失效：换数据源/稍后重试；失败会保留原始网页链接 |
 | 录音无反应/提示"未识别到语音" | 确认浏览器允许麦克风（地址栏 🔒 图标 → 麦克风），点击录音后正常说话再点结束；ASR 模型目录在 设置→模型 配置 |
@@ -167,12 +173,25 @@ S2 起支持手机浏览器（同一 Wi-Fi/热点）访问：
 ## 9. 契约与版本
 
 - 契约版本：`app/shared/contracts/version.json`（**V0.2.0**，未变；S4 新增 /api/asr、/api/tts、/api/tts/voices、/api/settings/tts 属新增接口，数据契约不变；S5 无接口变更）；
-- 应用版本：**0.7.0**（`main.py APP_VERSION` / `app/__init__.py` / `config.py` / `package.json` / `version.json` / `export-import.ts`；Android `versionName 0.7.0` / `versionCode 3`）；
+- 应用版本：**0.7.1**（`main.py APP_VERSION` / `app/__init__.py` / `config.py` / `package.json` / `version.json` / `export-import.ts`；Android `versionName 0.7.1` / `versionCode 4`）；
 - 字段权威：`app/shared/contracts/contract.md`（Transcript/Line/Word、WordRecord、Card、ReviewLog、Deck、MaterialManifest、Message）。
 - 语音（S4）：TTS 用 edge-tts 在线合成（`config.json` `tts.voice/rate`，默认 `en-US-AriaNeural`/1.0）；ASR 短语音（`/api/asr`）固定 **CPU int8**（8GB 显存与 llama.cpp 不冲突，全局串行）；S2 长转写仍按 `asr.device` 走 GPU。
 - 同步（S5）：学习数据仅存本机 IndexedDB，手动导出/导入（合并语义：日志按 (cardKey, 时间) 去重、卡片由合并日志重放重建、自定义词书并集、错题本取 max/较新；导入前自动快照）；生词本不参与导出、不计入学习进度（转入词书后才建卡）。
+- 安全（S6.6）：新增 config `server.api_token`（lan 模式令牌）/`server.rate_limit_per_min`（默认 120，0=关闭）/`server.lan_mode`；新增接口 `GET /api/settings/security`、`POST /api/settings/token`（仅本机）；**契约 V0.2.0 不变**。
 
-## 10. 安卓 App / PWA（S6 · S6.5 更新）
+## 9.1 安全与网络暴露（S6.6 · 必读）
+
+| 场景 | 行为 |
+| --- | --- |
+| 默认 `dev.bat` | 前端 vite 与后端 uvicorn 都只监听 `127.0.0.1` → 局域网设备无法访问；`/docs`、`/openapi.json` 保留（仅本机可见） |
+| `dev.bat lan` | 监听 `0.0.0.0`；**非本机来源的 API 请求必须携带访问令牌**（`X-Auth-Token`，音频资源用 `?token=`）；`/docs`、`/openapi.json` 关闭；Host 白名单为 localhost/127.0.0.1 + 本机私网 IPv4 |
+| 令牌 | 首次 `dev.bat lan` 自动生成 32hex 写入 `backend/config.json` 并打印；设置→连接 [生成令牌] 可重生成（旧令牌立即失效）；PC 本机访问不需要 |
+| 限流 | per-IP 120 次/分钟（`server.rate_limit_per_min` 可调，0=关闭），超限 429「请求过于频繁」 |
+| 路径/执行防护 | 素材包 id 白名单 + 库根包含校验；llama 引擎必须是 `llama-server(.exe)`，lan 模式限允许目录；改云端 `base_url` 必须重输 API Key |
+| APK | `allowBackup=false`（0.7.1 起）；仍为 debug 签名（正式分发前换 release 签名） |
+| 隐私数据流 | 云端 LLM（对话内容）、edge-tts（播报文本）、Internet Archive（下载 IP）为外部服务；`config.json` 的 API Key 明文存储（已 gitignore） |
+
+## 10. 安卓 App / PWA（S6 · S6.5 · S6.6）
 
 - 安卓 App：Capacitor 工程见 `app/frontend/android`；构建步骤见 [`打包说明.md`](./打包说明.md)（需 Android SDK；`dev.bat` 不构建 APK；本窗口只交付源码与 `npx cap sync` 后的 Web 产物）；
 - **手机端发音（S6.5 · A1）**：单词 🔊 走系统 TTS（离线可用，语速 0.5~2.0）；PC 仍 Web Speech；系统无英文语音包时首次提示；
@@ -180,7 +199,7 @@ S2 起支持手机浏览器（同一 Wi-Fi/热点）访问：
 - **手机独立听力链路（S6.5 · E2'/E3'，不需要 PC）**：听力 → [下载素材] → 直连 Internet Archive 搜索 → 下载到手机本地素材库（`Documents/Materials` + IndexedDB 元数据）→ 本地素材可离线播放/变速/循环；导入字幕（.srt/.json）后可离线逐句精听与听写；本地素材支持删除（同步清听写进度）；
 - **手机端导出素材包（S6.5 · E1）**：PC 素材卡 [导出] → App 文档目录 + 系统分享面板（导出到手机需要连接 PC 后端）；
 - **返回键（S6.5 · D）**：一级页（单词/听力/设置）退出 App；子页返回上一级；
-- 手机连接 PC（可选）：PC 运行 `dev.bat lan`（后端 `0.0.0.0:8000`）→ App 设置→**连接（手机）** 填 `http://<PC-IP>:8000` → [测试连接]（用输入框地址即时测试）→ [保存]；
+- 手机连接 PC（可选）：PC 运行 `dev.bat lan` → App 设置→**连接** 填 `http://<PC-IP>:8000` + **访问令牌**（S6.6）→ [测试连接]（用输入框地址即时测试）→ [保存]；
 - 手机端仅单词/听力/设置三页（对话入口不出现，直接访问会自动回到单词页）；转写/编辑/译文/删除/片段库等仍为 PC 端操作；
 - PWA：PC 浏览器（Chrome/Edge）打开后可从地址栏安装；局域网 http 页面无法安装 PWA，手机安装体验以 APK 为准。
 

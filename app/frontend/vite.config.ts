@@ -2,6 +2,27 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 import { fileURLToPath } from "node:url";
+import os from "node:os";
+
+/** S6.6（SEC-01/SEC-06）：默认只监听本机；`dev.bat lan` 通过 CET_LAN=1 显式放开局域网 */
+const LAN = ["1", "true", "yes", "on"].includes(String(process.env.CET_LAN || "").trim().toLowerCase());
+
+/** lan 模式下允许的 Host：localhost/127.0.0.1 + 本机私网 IPv4（不用 true，防 DNS rebinding） */
+function lanAllowedHosts(): string[] {
+  const hosts = new Set(["localhost", "127.0.0.1"]);
+  try {
+    for (const addrs of Object.values(os.networkInterfaces())) {
+      for (const addr of addrs ?? []) {
+        if (!addr || addr.family !== "IPv4" || addr.internal) continue;
+        const priv = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(addr.address);
+        if (priv) hosts.add(addr.address);
+      }
+    }
+  } catch {
+    /* noop */
+  }
+  return [...hosts];
+}
 
 export default defineConfig({
   plugins: [
@@ -47,10 +68,10 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
-    // FIX-05a：监听所有网卡，手机（同一 Wi-Fi/热点）可访问 http://<PC-IP>:5173
-    host: "0.0.0.0",
-    // Vite 5.4.12+：允许局域网 IP 访问（仅开发服务器）
-    allowedHosts: true,
+    // S6.6（SEC-01）：默认仅本机；`dev.bat lan`（CET_LAN=1）才监听所有网卡
+    host: LAN ? "0.0.0.0" : "127.0.0.1",
+    // S6.6（SEC-06）：具体 Host 白名单（不用 true，防 DNS rebinding）
+    allowedHosts: LAN ? lanAllowedHosts() : ["localhost", "127.0.0.1"],
     fs: {
       // 允许读取 app/shared（contracts 与生成词包来源）
       allow: [fileURLToPath(new URL("..", import.meta.url))],
@@ -60,6 +81,14 @@ export default defineConfig({
       "/api": {
         target: "http://127.0.0.1:8000",
         changeOrigin: true,
+        // S6.6（SEC-02 配套）：把真实来源注入 X-Real-IP，后端据此判定是否需要令牌
+        // （后端只在直连 peer 为回环时采信该头，LAN 客户端伪造无效）
+        configure: (proxy) => {
+          proxy.on("proxyReq", (proxyReq, req) => {
+            const remote = req.socket?.remoteAddress || "";
+            if (remote) proxyReq.setHeader("X-Real-IP", remote.replace(/^::ffff:/, ""));
+          });
+        },
       },
     },
   },

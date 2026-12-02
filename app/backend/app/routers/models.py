@@ -24,6 +24,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
 from .. import config as app_config
+from ..security import lan_mode, path_allowed
 from ..services import llama_server
 
 router = APIRouter()
@@ -82,6 +83,15 @@ def _clean_resources(incoming: dict[str, Any], current: dict[str, Any]) -> dict[
     out: dict[str, Any] = {**{k: defaults.get(k) for k in defaults}, **{k: v for k, v in current.items() if k in defaults}}
     cloud = dict(out.get("cloud") or {})
     cloud_in = incoming.get("cloud") if isinstance(incoming.get("cloud"), dict) else {}
+    # S6.6（SEC-04）：改服务地址时必须重新输入 API Key（否则可把已存 key 转发到任意地址）
+    if isinstance(cloud_in.get("api_key"), str) and cloud_in.get("api_key", "").strip() == MASK:
+        old_base = str(cloud.get("base_url") or "").strip()
+        new_base = cloud_in.get("base_url") if isinstance(cloud_in.get("base_url"), str) else None
+        if new_base is not None and new_base.strip() and new_base.strip() != old_base:
+            raise HTTPException(
+                status_code=400,
+                detail="修改服务地址需重新输入 API Key（防止已保存的密钥被转发到新地址）",
+            )
     for key in ("base_url", "api_key", "model"):
         if key in cloud_in and isinstance(cloud_in[key], str):
             value = cloud_in[key].strip()
@@ -131,6 +141,8 @@ def probe(body: ProbeBody):
         target = Path(str(body.path or res.get("llm_model_dir") or ""))
         if not target.is_dir():
             raise HTTPException(status_code=400, detail=f"模型目录不存在：{target}")
+        if lan_mode(cfg) and not path_allowed(cfg, target):
+            raise HTTPException(status_code=400, detail="局域网(lan)模式：仅允许扫描模型目录等受限路径")
         items = []
         for p in sorted(target.glob("*.gguf")):
             try:
@@ -142,6 +154,8 @@ def probe(body: ProbeBody):
         target = Path(str(body.path or res.get("asr_model_dir") or ""))
         if not target.is_dir():
             raise HTTPException(status_code=400, detail=f"ASR 目录不存在：{target}")
+        if lan_mode(cfg) and not path_allowed(cfg, target):
+            raise HTTPException(status_code=400, detail="局域网(lan)模式：仅允许扫描 ASR 目录等受限路径")
         found = []
         if (target / "model.bin").exists():
             found.append({"name": target.name, "path": str(target)})
@@ -193,6 +207,12 @@ def open_folder(body: OpenFolderBody):
     path = Path(body.path)
     if not path.exists():
         raise HTTPException(status_code=400, detail=f"目录不存在：{path}")
+    if not path.is_dir():
+        raise HTTPException(status_code=400, detail=f"不是目录：{path}")
+    # S6.6（SEC-03）：lan 模式只允许打开素材库/模型/程序等受限目录
+    cfg = app_config.load_config()
+    if lan_mode(cfg) and not path_allowed(cfg, path):
+        raise HTTPException(status_code=400, detail="局域网(lan)模式：仅允许打开素材库/模型等受限目录")
     if sys.platform == "win32":
         try:
             os.startfile(str(path))  # type: ignore[attr-defined]

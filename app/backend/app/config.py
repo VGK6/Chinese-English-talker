@@ -20,7 +20,7 @@ LOG_DIR = BACKEND_DIR / "logs"
 DEFAULT_CONFIG: dict[str, Any] = {
     "app": {
         "name": "Chinese-English Talker",
-        "version": "0.7.0",
+        "version": "0.7.1",
     },
     "server": {
         "host": "127.0.0.1",
@@ -29,6 +29,12 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "http://localhost:5173",
             "http://127.0.0.1:5173",
         ],
+        # S6.6：lan 模式令牌（默认空=未启用；dev.bat lan 首次自动生成 32hex）
+        "api_token": "",
+        # S6.6：per-IP 限流（次/分钟；0=关闭）
+        "rate_limit_per_min": 120,
+        # S6.6：手动声明局域网模式（一般由 dev.bat lan 通过 CET_LAN=1 注入）
+        "lan_mode": False,
     },
     # 命名空间占位（计划 T0.3）：llm / tts / asr / listen / search
     "llm": {

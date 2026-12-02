@@ -41,8 +41,6 @@ import {
   __resetSpeakerForTest,
 } from "../speaker";
 
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
-
 describe("S6.5 原生 TTS（FIX-M4 · A1）", () => {
   beforeEach(() => {
     h.native = true;
@@ -65,15 +63,14 @@ describe("S6.5 原生 TTS（FIX-M4 · A1）", () => {
   it("原生环境：支持发音、默认有英文语音、学习页②③不跳过", async () => {
     expect(speechSupported()).toBe(true);
     initSpeech();
-    await flush();
-    expect(englishVoiceReady()).toBe(true);
+    // S6.6（QA-01）：用 vi.waitFor 等探测完成，避免 setTimeout(0) 在并发下竞态
+    await vi.waitFor(() => expect(englishVoiceReady()).toBe(true), { timeout: 3000 });
     expect(voiceAvailable()).toBe(true);
   });
 
   it("speak 走系统 TTS：语言 en-US、语速 clamp 生效", async () => {
     expect(speak("apple", 5)).toBe(true);
-    await flush();
-    expect(h.speak).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(h.speak).toHaveBeenCalledTimes(1), { timeout: 3000 });
     const options = h.speak.mock.calls[0][0];
     expect(options.text).toBe("apple");
     expect(options.lang).toBe("en-US");
@@ -83,27 +80,25 @@ describe("S6.5 原生 TTS（FIX-M4 · A1）", () => {
   it("系统无英文语音 → englishVoiceReady=false（探测后）", async () => {
     h.languages = ["zh-CN"];
     initSpeech();
-    await flush();
-    expect(englishVoiceReady()).toBe(false);
+    await vi.waitFor(() => expect(englishVoiceReady()).toBe(false), { timeout: 3000 });
     expect(voiceAvailable()).toBe(false);
   });
 
   it("发音失败 → 只提示一次「系统未安装英文语音」，不抛异常", async () => {
     h.speak.mockRejectedValueOnce(new Error("no engine"));
     expect(speak("apple")).toBe(true);
-    await flush();
-    expect(h.toast).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(h.speak).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    await vi.waitFor(() => expect(h.toast).toHaveBeenCalledTimes(1), { timeout: 3000 });
     expect(String(h.toast.mock.calls[0][0])).toContain("英文语音");
     h.speak.mockRejectedValueOnce(new Error("no engine"));
     speak("banana");
-    await flush();
+    await vi.waitFor(() => expect(h.speak).toHaveBeenCalledTimes(2), { timeout: 3000 });
     expect(h.toast).toHaveBeenCalledTimes(1);
   });
 
   it("stopSpeaking 调原生 stop", async () => {
     stopSpeaking();
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(h.stop).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(h.stop).toHaveBeenCalledTimes(1), { timeout: 3000 });
   });
 });
 
