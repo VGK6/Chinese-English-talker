@@ -4,6 +4,7 @@ import { ThemeProvider } from "./hooks/useTheme";
 import { PlayerProvider } from "./hooks/usePlayer";
 import { TranscribeTasksProvider } from "./lib/transcribe-store";
 import AppShell from "./layout/AppShell";
+import NativeBackHandler from "./components/NativeBackHandler";
 import { initDatabaseIfNeeded } from "./lib/dict";
 import { requestPersistentStorage } from "./lib/data-guard";
 import ChatPage from "./pages/ChatPage";
@@ -76,6 +77,8 @@ export default function App() {
     <ThemeProvider>
       <PlayerProvider>
         <TranscribeTasksProvider>
+          {/* S6.5：Android 返回键（一级页退出 / 子页返回；浏览器无副作用） */}
+          <NativeBackHandler />
           <Routes>
             <Route element={<AppShell />}>
               <Route path="/" element={<Navigate to="/words" replace />} />

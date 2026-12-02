@@ -10,7 +10,7 @@ import { getStudyQueue, saveStudyQueue, type StageScores, type StudyQueue } from
 import { rateCard, valueToRating, type RatingValue } from "../lib/srs";
 import { canSettle, computeRating, needsWrongEntry, nextStagePosition, stageProgress, type StageNo } from "../lib/stages";
 import { recordWrong } from "../lib/wrongbook";
-import { englishVoiceReady, initSpeech, speak, speechSupported } from "../lib/speaker";
+import { englishVoiceReady, initSpeech, speak, voiceAvailable } from "../lib/speaker";
 import { toggleFavorite } from "../lib/decks";
 import { toast } from "../components/Toast";
 
@@ -159,7 +159,8 @@ export default function StudyPage() {
     if (!queue || pos.stage !== 2) return;
     if (voiceChecked) return;
     const timer = window.setTimeout(() => {
-      if (!speechSupported() || !englishVoiceReady()) {
+      // S6.5（FIX-M4）：原生 App 走系统 TTS，不因 Web Speech 缺失被跳过（voiceAvailable 统一判读）
+      if (!voiceAvailable()) {
         setVoiceChecked(true);
         void skipStage2All("当前环境不支持英文发音，已跳过听写环节（不计分）");
       }

@@ -17,7 +17,7 @@ import Modal from "../components/Modal";
 import ConfirmDialog from "../components/ConfirmDialog";
 import ModelSettingsSection from "../components/ModelSettingsSection";
 import { toast } from "../components/Toast";
-import { apiUrl, getApiBase, setApiBase } from "../lib/api-base";
+import { getApiBase, joinApiUrl, setApiBase } from "../lib/api-base";
 import { getTtsSettings, listTtsVoices, saveTtsSettings, type TtsVoice } from "../lib/chat-api";
 import { percentFromVoiceRate, voiceRateFromPercent } from "../lib/voice";
 
@@ -105,14 +105,16 @@ export default function SettingsPage() {
     setConnBusy(true);
     setConnMsg("");
     try {
-      const target = apiUrl("/api/health");
+      // S6-01：使用输入框地址即时测试（不必先保存）
+      const target = joinApiUrl(apiBaseInput.trim(), "/api/health");
       const res = await fetch(target, { signal: AbortSignal.timeout(5000) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as { version?: string };
       setConnMsg(`已连接：PC 后端 v${data.version ?? "?"}（${target}）`);
     } catch (err) {
       setConnMsg(
-        `无法连接（${err instanceof Error ? err.message : String(err)}）：请确认 PC 后端已启动、手机与 PC 在同一 Wi-Fi，地址形如 http://192.168.x.x:8000`
+        `无法连接（${err instanceof Error ? err.message : String(err)}）：请确认 PC 后端已启动、手机与 PC 在同一 Wi-Fi，地址形如 http://192.168.x.x:8000` +
+          (apiBaseInput.trim() ? "" : "（也可不连 PC：手机本地素材/背单词可离线使用）")
       );
     } finally {
       setConnBusy(false);
@@ -446,6 +448,7 @@ export default function SettingsPage() {
         <h2 className="text-sm font-medium">连接（手机 / PWA）</h2>
         <p className="mt-1 text-xs text-muted">
           PC 浏览器默认同源无需填写；手机 App / PWA 需填写 PC 后端地址（局域网），如 <code>http://192.168.1.23:8000</code>。替换后立即生效，无需重建。
+          仅「在线听 PC 素材 / 在线转写 / 导出素材包」依赖 PC；背单词与手机本地素材（下载/离线精听）不需要连接。
         </p>
         <div className="mt-3 flex flex-wrap items-end gap-2 text-sm">
           <label className="block min-w-[260px] flex-1">

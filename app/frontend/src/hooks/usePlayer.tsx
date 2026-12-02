@@ -11,6 +11,7 @@ import {
 import type { Line } from "@contracts";
 import { evaluateSentenceLoop, type LoopWindow } from "../lib/playback";
 import { lineIndexAt, wordIndexAt } from "../lib/transcript";
+import { pcHint, pcMissing } from "../lib/api-base";
 
 export type LoopMode = "off" | "sentence" | "ab" | "whole";
 
@@ -19,6 +20,8 @@ export interface PlayerTrack {
   id: string;
   title: string;
   url: string;
+  /** S6.5：本地素材（手机本地库）→ 播放失败不提示「未连接 PC」 */
+  local?: boolean;
 }
 
 export interface PlayerContextValue {
@@ -33,6 +36,8 @@ export interface PlayerContextValue {
   abEnd: number | null;
   currentLine: number;
   currentWord: number;
+  /** S6.5：音频加载失败原因（未连接 PC / 格式不支持）；null=正常 */
+  playbackError: string | null;
   playTrack: (track: PlayerTrack, lines?: Line[] | null, autoplay?: boolean) => void;
   playSegment: (startMs: number, endMs: number) => void;
   toggle: () => void;
@@ -55,6 +60,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const abRef = useRef<{ start: number | null; end: number | null }>({ start: null, end: null });
   /** FIX-01：单句循环锁定当前行（不受句间空隙影响） */
   const sentenceWindowRef = useRef<LoopWindow | null>(null);
+  /** S6.5：音频加载失败提示（区分「未连接 PC」与本地文件缺失） */
+  const trackRef = useRef<PlayerTrack | null>(null);
 
   const [track, setTrack] = useState<PlayerTrack | null>(null);
   const [lines, setLines] = useState<Line[] | null>(null);
@@ -65,6 +72,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [loopMode, setLoopModeState] = useState<LoopMode>("off");
   const [abStart, setAbStart] = useState<number | null>(null);
   const [abEnd, setAbEnd] = useState<number | null>(null);
+  const [playbackError, setPlaybackError] = useState<string | null>(null);
+
+  const describePlaybackError = useCallback((current: PlayerTrack | null): string => {
+    if (!current) return "音频未加载";
+    if (current.local) return "本地音频不可用（文件可能已被删除，请重新下载）";
+    if (pcMissing()) return pcHint();
+    return "音频加载失败：请确认 PC 后端已启动，或检查网络连接";
+  }, []);
 
   useEffect(() => {
     loopModeRef.current = loopMode;
@@ -119,9 +134,15 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     });
     audio.addEventListener("play", () => setPlaying(true));
     audio.addEventListener("pause", () => setPlaying(false));
+    audio.addEventListener("canplay", () => setPlaybackError(null));
+    audio.addEventListener("playing", () => setPlaybackError(null));
+    audio.addEventListener("error", () => {
+      setPlaying(false);
+      setPlaybackError(describePlaybackError(trackRef.current));
+    });
     audioRef.current = audio;
     return audio;
-  }, []);
+  }, [describePlaybackError]);
 
   useEffect(() => {
     return () => {
@@ -133,6 +154,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     (next: PlayerTrack, nextLines?: Line[] | null, autoplay = true) => {
       const audio = ensureAudio();
       guardRef.current = null;
+      trackRef.current = next;
+      setPlaybackError(null);
       setTrack(next);
       setLines(nextLines ?? null);
       sentenceWindowRef.current = nextLines && nextLines.length > 0 ? nextLines[0] : null;
@@ -259,6 +282,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     abEnd,
     currentLine,
     currentWord,
+    playbackError,
     playTrack,
     playSegment,
     toggle,

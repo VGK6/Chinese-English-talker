@@ -1,5 +1,6 @@
-/** S2 听力模块 API 客户端（相对路径 /api，走 Vite 代理） */
+/** S2 听力模块 API 客户端（相对路径 /api，走 Vite 代理；S6.5 音频 URL 绝对化） */
 import type { Transcript } from "@contracts";
+import { apiUrl } from "./api-base";
 
 export interface MaterialItem {
   id: string;
@@ -107,7 +108,8 @@ export const api = {
       body: JSON.stringify(patch),
     }),
   deleteMaterial: (id: string) => request<{ ok: boolean }>(`/api/materials/${id}`, { method: "DELETE" }),
-  materialAudioUrl: (id: string) => `/api/materials/${id}/audio`,
+  /** S6.5（FIX-M1）：`<audio src>` 不走 fetch 重写，必须用绝对 URL（原生 App 下相对路径指向 WebView 本地源 → 404） */
+  materialAudioUrl: (id: string) => apiUrl(`/api/materials/${encodeURIComponent(id)}/audio`),
   getTranscript: (id: string) => request<Transcript>(`/api/materials/${id}/transcript`),
   startTranscribe: (materialId: string, model?: string) =>
     request<{ taskId: string }>("/api/transcribe", {
@@ -133,7 +135,7 @@ export const api = {
       body: JSON.stringify(body),
     }),
   listClips: () => request<ClipItem[]>("/api/clips"),
-  clipAudioUrl: (id: string) => `/api/clips/${id}/audio`,
+  clipAudioUrl: (id: string) => apiUrl(`/api/clips/${encodeURIComponent(id)}/audio`),
   deleteClip: (id: string) => request<{ ok: boolean }>(`/api/clips/${id}`, { method: "DELETE" }),
   search: (q: string, providers?: string[]) =>
     request<{ results: SearchResultItem[]; errors: string[] }>("/api/search", {

@@ -1,25 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Bookmark, Lightbulb, Play, SkipForward } from "lucide-react";
-import type { Transcript } from "@contracts";
-import { api, type MaterialItem } from "../lib/listening-api";
+import { ArrowLeft, Bookmark, Lightbulb, Play, SkipForward, Upload } from "lucide-react";
+import { api } from "../lib/listening-api";
+import { resolveMaterial, type ResolvedMaterial } from "../lib/material-source";
 import { db } from "../lib/db";
 import { judgeSentence, type JudgeResult } from "../lib/dictation";
 import { markLastStudy } from "../lib/data-guard";
+import { isLocalId, setLocalTranscript } from "../lib/materials-local";
+import { parseSubtitleFile } from "../lib/srt";
 import { usePlayer } from "../hooks/usePlayer";
 import DictationResult from "../components/listening/DictationResult";
 import WordCardDrawer from "../components/WordCardDrawer";
 import { toast } from "../components/Toast";
 import { listeningSource } from "../lib/inbox";
 
-/** 听写模式（蓝图 §5.3） */
+/** 听写模式（蓝图 §5.3；S6.5 FIX-M2：进入/刷新即加载素材音频；FIX-M7：本地素材听写） */
 export default function DictationPage() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
   const player = usePlayer();
-  const [material, setMaterial] = useState<MaterialItem | null>(null);
-  const [transcript, setTranscript] = useState<Transcript | null>(null);
+  const [material, setMaterial] = useState<ResolvedMaterial | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [index, setIndex] = useState(0);
   const [input, setInput] = useState("");
   const [result, setResult] = useState<JudgeResult | null>(null);
@@ -29,45 +31,52 @@ export default function DictationPage() {
   const [wordOpen, setWordOpen] = useState<string | null>(null);
   const [wordSource, setWordSource] = useState<string>("听写 · 素材");
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const subtitleRef = useRef<HTMLInputElement | null>(null);
 
-  const lines = transcript?.lines ?? [];
+  const isLocal = material?.local === true;
+  const lines = material?.transcript?.lines ?? [];
   const current = lines[index] ?? null;
 
-  useEffect(() => {
-    let alive = true;
-    void (async () => {
-      try {
-        const materials = await api.listMaterials();
-        const found = materials.find((m) => m.id === id) ?? null;
-        if (!alive) return;
-        setMaterial(found);
-        if (found && found.transcript_path) {
-          const t = await api.getTranscript(id);
-          if (!alive) return;
-          setTranscript(t);
-          const progress = await db.dictationProgress.get(id);
-          if (progress && t.lines.length > 0) {
-            if (progress.totalLines !== t.lines.length) {
-              // T1.5-9d：同 id 素材被重导入/替换（句子数不符）→ 旧进度失效，重新开始
-              await db.dictationProgress.delete(id);
-            } else {
-              if (progress.scores) setResults(progress.scores);
-              const firstUndone = t.lines.findIndex((_, i) => !progress.doneLines.includes(i));
-              if (firstUndone === -1) setFinished(true);
-              else setIndex(firstUndone);
-            }
+  const load = useCallback(async () => {
+    try {
+      const resolved = await resolveMaterial(id);
+      setMaterial(resolved);
+      if (resolved?.transcript) {
+        const total = resolved.transcript.lines.length;
+        const progress = await db.dictationProgress.get(id);
+        if (progress && total > 0) {
+          if (progress.totalLines !== total) {
+            // T1.5-9d：同 id 素材被重导入/替换（句子数不符）→ 旧进度失效，重新开始
+            await db.dictationProgress.delete(id);
+          } else {
+            if (progress.scores) setResults(progress.scores);
+            const firstUndone = resolved.transcript.lines.findIndex((_, i) => !progress.doneLines.includes(i));
+            if (firstUndone === -1) setFinished(true);
+            else setIndex(firstUndone);
           }
         }
-      } catch (err) {
-        toast(err instanceof Error ? err.message : String(err));
-      } finally {
-        if (alive) setLoading(false);
       }
-    })();
-    return () => {
-      alive = false;
-    };
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
+    }
   }, [id]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // S6.5（FIX-M2）：加载素材音频（直接进入/刷新也有声：playTrack 后由下方「进入句子」playSegment 发声）
+  useEffect(() => {
+    if (!material || !material.transcript) return;
+    player.playTrack(
+      { kind: "material", id: material.id, title: material.title, url: material.audioUrl, local: material.local },
+      material.transcript.lines,
+      false
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [material?.id, material?.audioUrl, material?.transcript?.lines.length]);
 
   // T1.5-9c：进行中刷新/关闭前提示（进度已随提交即时保存）
   useEffect(() => {
@@ -86,11 +95,27 @@ export default function DictationPage() {
     player.playSegment(current.start_ms, current.end_ms);
     window.setTimeout(() => inputRef.current?.focus(), 60);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [index, material?.id, transcript?.lines.length]);
+  }, [index, material?.id, material?.transcript?.lines.length]);
 
   const playLine = useCallback(() => {
     if (current) player.playSegment(current.start_ms, current.end_ms);
   }, [current, player]);
+
+  /** S6.5（Q1）：本地素材导入字幕后即可听写（离线） */
+  const importSubtitle = async (file: File | null | undefined) => {
+    if (!file || !isLocal) return;
+    try {
+      const parsed = parseSubtitleFile(await file.text(), file.name);
+      await setLocalTranscript(id, parsed);
+      toast(`字幕已导入：${parsed.lines.length} 句`);
+      setLoading(true);
+      await load();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (subtitleRef.current) subtitleRef.current.value = "";
+    }
+  };
 
   const submit = () => {
     if (!current) return;
@@ -153,6 +178,10 @@ export default function DictationPage() {
 
   const saveSentence = async () => {
     if (!material || !current) return;
+    if (isLocal) {
+      toast("片段库为 PC 端功能（本地素材暂不支持收藏片段）");
+      return;
+    }
     try {
       await api.cutMaterial({
         material_id: material.id,
@@ -198,11 +227,48 @@ export default function DictationPage() {
   if (loading) {
     return <div className="flex min-h-[40vh] items-center justify-center text-sm text-muted">加载素材…</div>;
   }
-  if (!material || !transcript) {
+  if (!material) {
     return (
       <div className="flex min-h-[40vh] flex-col items-center justify-center gap-2">
-        <p className="text-sm text-muted">该素材未转写，无法听写</p>
-        <Link to={`/listening/player/${id}`} className="rounded-btn bg-primary px-3 py-1.5 text-sm text-primary-fg">去精听页转写</Link>
+        <p className="text-sm text-danger">{loadError || (isLocalId(id) ? "本地素材不存在（可能已被删除）" : "素材不存在")}</p>
+        <Link to="/listening" className="rounded-btn border border-border px-3 py-1.5 text-sm">返回素材库</Link>
+      </div>
+    );
+  }
+  if (!current) {
+    // 本地素材无字幕：听写需要字幕（S6.5 Q1 方案 A）
+    return (
+      <div className="flex min-h-[40vh] flex-col items-center justify-center gap-3 rounded-card border border-dashed border-border p-8 text-center">
+        <p className="text-sm text-muted">
+          {isLocal ? "该素材无字幕，无法听写" : "该素材未转写，无法听写"}
+        </p>
+        <p className="text-xs text-muted">
+          {isLocal ? "导入字幕（.srt/.json）后即可离线听写；也可先到精听页播放熟悉语音。" : "请先到精听页转写后再听写。"}
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          {isLocal && (
+            <>
+              <button
+                type="button"
+                onClick={() => subtitleRef.current?.click()}
+                className="flex items-center gap-1 rounded-btn bg-primary px-3 py-1.5 text-sm text-primary-fg"
+              >
+                <Upload className="h-4 w-4" /> 导入字幕
+              </button>
+              <input
+                ref={subtitleRef}
+                type="file"
+                accept=".srt,.vtt,.json,text/plain,application/json"
+                className="hidden"
+                onChange={(event) => void importSubtitle(event.target.files?.[0])}
+              />
+            </>
+          )}
+          <Link to={`/listening/player/${id}`} className="rounded-btn border border-border px-3 py-1.5 text-sm">
+            去精听页
+          </Link>
+          <Link to="/listening" className="rounded-btn border border-border px-3 py-1.5 text-sm">返回素材库</Link>
+        </div>
       </div>
     );
   }
@@ -234,7 +300,7 @@ export default function DictationPage() {
                   key={item.word}
                   type="button"
                   onClick={() => {
-                    setWordSource(listeningSource("听写", material?.title ?? "素材"));
+                    setWordSource(listeningSource("听写", material.title));
                     setWordOpen(item.word);
                   }}
                   className="rounded-full border border-border px-2.5 py-1 text-xs text-muted hover:border-primary/50 hover:text-primary"
@@ -266,6 +332,7 @@ export default function DictationPage() {
             <ArrowLeft className="h-5 w-5" />
           </Link>
           <h1 className="truncate text-base font-semibold md:text-lg">听写模式 · {material.title}</h1>
+          {isLocal && <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[11px] text-primary">本地</span>}
         </div>
         <div className="flex items-center gap-2">
           <span className="text-xs text-muted">第 {index + 1}/{lines.length} 句</span>
@@ -285,9 +352,11 @@ export default function DictationPage() {
         <button type="button" onClick={playLine} className="rounded-btn border border-border px-3 py-1.5 text-sm text-muted hover:bg-bg hover:text-text">
           再听一次
         </button>
-        <button type="button" onClick={() => void saveSentence()} className="flex items-center gap-1 rounded-btn border border-border px-3 py-1.5 text-sm text-muted hover:bg-bg hover:text-text">
-          <Bookmark className="h-4 w-4" /> 收藏此句
-        </button>
+        {!isLocal && (
+          <button type="button" onClick={() => void saveSentence()} className="flex items-center gap-1 rounded-btn border border-border px-3 py-1.5 text-sm text-muted hover:bg-bg hover:text-text">
+            <Bookmark className="h-4 w-4" /> 收藏此句
+          </button>
+        )}
       </div>
 
       <textarea

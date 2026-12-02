@@ -20,7 +20,7 @@ import { newCardRow } from "./srs";
 import { saveBlob } from "./save-blob";
 
 const SNAPSHOT_ID = "pre-import";
-const APP_VERSION = "0.6.0";
+const APP_VERSION = "0.7.0";
 
 /** S5：导出文件名带日期（蓝图 §4.5/验收 §8.3）——learning-export-YYYY-MM-DD.json */
 export function exportFileName(date: Date = new Date()): string {

@@ -1,4 +1,5 @@
-import { Pause, Play, SkipBack, SkipForward } from "lucide-react";
+import { AlertTriangle, Pause, Play, SkipBack, SkipForward } from "lucide-react";
+import { Link } from "react-router-dom";
 import { formatTime } from "../../lib/transcript";
 import { usePlayer, type LoopMode } from "../../hooks/usePlayer";
 
@@ -19,13 +20,24 @@ interface AudioPlayerPanelProps {
 /** 播放器面板：精听页内嵌 / 全局底栏共用（S2 蓝图 §5.2） */
 export default function AudioPlayerPanel({ compact = false, showLoop = true, showAB = true }: AudioPlayerPanelProps) {
   const player = usePlayer();
-  const { track, playing, timeMs, durationMs, rate, loopMode, abStart, abEnd } = player;
+  const { track, playing, timeMs, durationMs, rate, loopMode, abStart, abEnd, playbackError } = player;
   const percent = durationMs > 0 ? Math.min(100, (timeMs / durationMs) * 100) : 0;
 
   return (
     <div className="flex flex-col gap-2">
       {!compact && (
         <div className="truncate text-sm font-medium text-muted">{track?.title ?? "未选择素材"}</div>
+      )}
+      {playbackError && (
+        <div className="flex items-start gap-1.5 rounded-btn border border-danger/40 bg-danger/10 px-2 py-1.5 text-[11px] text-danger">
+          <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+          <span className="min-w-0 flex-1">{playbackError}</span>
+          {!track?.local && (
+            <Link to="/settings" className="shrink-0 underline">
+              去设置
+            </Link>
+          )}
+        </div>
       )}
       <div className="flex items-center gap-2">
         <button

@@ -1,6 +1,11 @@
 # dev.ps1 - S0 one-click start (backend :8000 + frontend :5173)
 # launched by dev.bat: powershell -NoProfile -ExecutionPolicy Bypass -File dev.ps1
 # Hidden background processes (rule 17) + PID files for stop.bat (rule 18, iron-rule sections 6)
+# S6.5（D-01）：带 -Lan 时后端绑 0.0.0.0，手机 App/浏览器可直连 PC 后端（默认仍 127.0.0.1）
+
+param(
+    [switch]$Lan
+)
 
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
@@ -44,13 +49,14 @@ $pidsDir = Join-Path $PSScriptRoot 'pids'
 New-Item -ItemType Directory -Force -Path $pidsDir | Out-Null
 
 # 2. start backend (hidden window, PID file)
-Write-Host '[dev] starting backend (uvicorn :8000) ...'
+$bindHost = if ($Lan) { '0.0.0.0' } else { '127.0.0.1' }
+Write-Host "[dev] starting backend (uvicorn ${bindHost}:8000) ..."
 $backendDir = Join-Path $Root 'backend'
 $backendPython = Join-Path $backendDir '.venv\Scripts\python.exe'
 $backendLogs = Join-Path $backendDir 'logs'
 New-Item -ItemType Directory -Force -Path $backendLogs | Out-Null
 $backend = Start-Process -FilePath $backendPython `
-    -ArgumentList '-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', '8000' `
+    -ArgumentList '-m', 'uvicorn', 'app.main:app', '--host', $bindHost, '--port', '8000' `
     -WorkingDirectory $backendDir -WindowStyle Hidden -PassThru `
     -RedirectStandardOutput (Join-Path $backendLogs 'uvicorn.out.log') `
     -RedirectStandardError (Join-Path $backendLogs 'uvicorn.err.log')
@@ -120,6 +126,12 @@ if ($lanAddresses.Count -gt 0) {
     Write-Host '[dev]   (no LAN IPv4 found; check network adapters)'
 }
 Write-Host '[dev]   hint: allow Node.js inbound on port 5173 in Windows Firewall; PWA install needs https (use Capacitor for phone app).'
+if ($Lan) {
+    Write-Host '[dev] backend bound to 0.0.0.0:8000 (S6.5 D-01): the phone app can use http://<PC-IP>:8000 directly.'
+    Write-Host '[dev]   if the phone cannot connect, allow Python inbound on port 8000 in Windows Firewall.'
+} else {
+    Write-Host '[dev] backend bound to 127.0.0.1 only. For a phone that talks to the PC backend, run: scripts\dev.bat lan'
+}
 
 Start-Process 'http://127.0.0.1:5173'
 Write-Host '[dev] browser opened. Stop both services with scripts\stop.bat'

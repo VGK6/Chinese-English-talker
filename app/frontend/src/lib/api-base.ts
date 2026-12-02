@@ -16,9 +16,29 @@ function readBase(): string {
   }
 }
 
+import { isNativeApp } from "./native";
+
 /** 当前 API 基础地址（空 = 同源） */
 export function getApiBase(): string {
   return readBase().replace(/\/+$/, "");
+}
+
+/** 是否已配置 PC 后端地址（原生 App 未配置时 `/api` 指向 WebView 本地源） */
+export function hasApiBase(): boolean {
+  return getApiBase() !== "";
+}
+
+/** 原生 App 且未配置 PC 地址 → 依赖 PC 后端的功能（在线音频/转写/导出素材包等）不可用 */
+export function pcMissing(): boolean {
+  return isNativeApp() && !hasApiBase();
+}
+
+/** S6-06：未连接 PC 的统一提示文案 */
+export const PC_HINT = "未连接 PC：请在 设置→连接 填 PC 地址（背单词与本地素材不受影响）";
+
+/** 拼接「未连接 PC」提示（带可选细节） */
+export function pcHint(detail?: string): string {
+  return detail ? `${PC_HINT}（${detail}）` : PC_HINT;
 }
 
 export function setApiBase(base: string): void {

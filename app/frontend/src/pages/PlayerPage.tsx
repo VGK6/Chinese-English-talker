@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, ClipboardCopy, Languages, ListMusic, Scissors, Zap } from "lucide-react";
-import type { Transcript } from "@contracts";
-import { api, type MaterialItem } from "../lib/listening-api";
+import { ArrowLeft, ClipboardCopy, Languages, ListMusic, Scissors, Upload, Zap } from "lucide-react";
+import { api } from "../lib/listening-api";
+import { resolveMaterial, type ResolvedMaterial } from "../lib/material-source";
 import { useTranscribeTasks } from "../lib/transcribe-store";
+import { isLocalId, setLocalTranscript } from "../lib/materials-local";
+import { parseSubtitleFile } from "../lib/srt";
 import { usePlayer } from "../hooks/usePlayer";
 import AudioPlayerPanel from "../components/listening/AudioPlayerPanel";
 import TranscriptView from "../components/listening/TranscriptView";
@@ -11,30 +13,32 @@ import WordCardDrawer from "../components/WordCardDrawer";
 import { toast } from "../components/Toast";
 import { listeningSource } from "../lib/inbox";
 
-/** 精听页（蓝图 §5.2） */
+/** 精听页（蓝图 §5.2；S6.5：支持本地素材——无字幕可播放/变速/循环，导入字幕后逐句精听） */
 export default function PlayerPage() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
   const player = usePlayer();
   const { tasks, start: startTask } = useTranscribeTasks();
-  const [material, setMaterial] = useState<MaterialItem | null>(null);
-  const [transcript, setTranscript] = useState<Transcript | null>(null);
+  const [material, setMaterial] = useState<ResolvedMaterial | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [showTranslation, setShowTranslation] = useState(true);
   const [wordOpen, setWordOpen] = useState<string | null>(null);
   const [wordSource, setWordSource] = useState<string>("听力 · 素材");
   const [selection, setSelection] = useState<{ text: string; startMs: number; endMs: number } | null>(null);
+  const subtitleRef = useRef<HTMLInputElement | null>(null);
+
+  const isLocal = material?.local === true;
+  const transcript = material?.transcript ?? null;
+  const hasTranslations = transcript?.lines.some((line) => line.translation) ?? false;
 
   const load = useCallback(async () => {
     try {
-      const materials = await api.listMaterials();
-      const found = materials.find((m) => m.id === id) ?? null;
-      setMaterial(found);
-      if (found && found.transcript_path) {
-        const t = await api.getTranscript(id);
-        setTranscript(t);
-        setShowTranslation(Boolean(found.translated));
+      const resolved = await resolveMaterial(id);
+      setMaterial(resolved);
+      if (resolved && !resolved.local) {
+        const lineHasTranslation = resolved.transcript?.lines.some((line) => line.translation) ?? false;
+        setShowTranslation(lineHasTranslation);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -49,18 +53,17 @@ export default function PlayerPage() {
 
   // 装载播放器（不自动播放，避免浏览器自动播放限制）
   useEffect(() => {
-    if (material && transcript) {
-      player.playTrack(
-        { kind: "material", id: material.id, title: material.title, url: api.materialAudioUrl(material.id) },
-        transcript.lines,
-        false
-      );
-    }
+    if (!material) return;
+    player.playTrack(
+      { kind: "material", id: material.id, title: material.title, url: material.audioUrl, local: material.local },
+      material.transcript?.lines ?? null,
+      false
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [material?.id, transcript?.lines.length]);
+  }, [material?.id, material?.audioUrl, material?.transcript?.lines.length]);
 
-  // FIX-04：全局转写任务状态（切页/刷新后仍可见；完成后自动加载字幕）
-  const task = material ? tasks[material.id] : undefined;
+  // FIX-04：全局转写任务状态（切页/刷新后仍可见；完成后自动加载字幕）——仅 PC 素材
+  const task = material && !isLocal ? tasks[material.id] : undefined;
   const transcribing = task?.status === "running";
   const transcribePercent = transcribing ? task?.progress ?? 0 : 0;
 
@@ -85,10 +88,29 @@ export default function PlayerPage() {
     }
   };
 
+  /** S6.5（Q1）：本地素材导入字幕 → 逐句精听/听写可用（离线） */
+  const importSubtitle = async (file: File | null | undefined) => {
+    if (!file || !material || !isLocal) return;
+    try {
+      const parsed = parseSubtitleFile(await file.text(), file.name);
+      await setLocalTranscript(material.id, parsed);
+      toast(`字幕已导入：${parsed.lines.length} 句`);
+      await load();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (subtitleRef.current) subtitleRef.current.value = "";
+    }
+  };
+
   const addClipFromLine = async (index: number) => {
     if (!material || !transcript) return;
     const line = transcript.lines[index];
     if (!line) return;
+    if (isLocal) {
+      toast("片段库为 PC 端功能（本地素材暂不支持收藏片段）");
+      return;
+    }
     try {
       await api.cutMaterial({
         material_id: material.id,
@@ -132,6 +154,10 @@ export default function PlayerPage() {
 
   const saveSelection = async () => {
     if (!material || !selection) return;
+    if (isLocal) {
+      toast("片段库为 PC 端功能（本地素材暂不支持收藏片段）");
+      return;
+    }
     try {
       await api.cutMaterial({
         material_id: material.id,
@@ -170,13 +196,11 @@ export default function PlayerPage() {
   if (!material) {
     return (
       <div className="flex min-h-[40vh] flex-col items-center justify-center gap-2">
-        <p className="text-sm text-danger">素材不存在</p>
+        <p className="text-sm text-danger">{error || (isLocalId(id) ? "本地素材不存在（可能已被删除）" : "素材不存在")}</p>
         <Link to="/listening" className="rounded-btn border border-border px-3 py-1.5 text-sm">返回素材库</Link>
       </div>
     );
   }
-
-  const hasTranslations = transcript?.lines.some((line) => line.translation) ?? false;
 
   return (
     <section className="flex flex-col gap-3">
@@ -186,19 +210,22 @@ export default function PlayerPage() {
             <ArrowLeft className="h-5 w-5" />
           </Link>
           <h1 className="truncate text-base font-semibold md:text-lg">{material.title}</h1>
+          {isLocal && <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[11px] text-primary">本地</span>}
         </div>
         <div className="flex items-center gap-2">
-          <Link
-            to={`/listening/dictation/${material.id}`}
-            className="flex items-center gap-1 rounded-btn border border-border px-2.5 py-1.5 text-xs text-muted hover:bg-bg hover:text-text"
-          >
-            <ListMusic className="h-3.5 w-3.5" /> 听写模式
-          </Link>
+          {transcript && (
+            <Link
+              to={`/listening/dictation/${material.id}`}
+              className="flex items-center gap-1 rounded-btn border border-border px-2.5 py-1.5 text-xs text-muted hover:bg-bg hover:text-text"
+            >
+              <ListMusic className="h-3.5 w-3.5" /> 听写模式
+            </Link>
+          )}
           <button
             type="button"
             onClick={() => setShowTranslation((prev) => !prev)}
             disabled={!hasTranslations}
-            title={hasTranslations ? "显示/隐藏句级译文" : "暂无译文（可点素材卡的译文按钮生成）"}
+            title={hasTranslations ? "显示/隐藏句级译文" : "暂无译文"}
             className="flex items-center gap-1 rounded-btn border border-border px-2.5 py-1.5 text-xs text-muted hover:bg-bg hover:text-text disabled:opacity-40"
           >
             <Languages className="h-3.5 w-3.5" /> {showTranslation ? "译文开" : "译文关"}
@@ -208,7 +235,37 @@ export default function PlayerPage() {
 
       {error && <p className="text-sm text-danger">{error}</p>}
 
-      {!transcript ? (
+      {!transcript && isLocal ? (
+        // S6.5（Q1 方案 A）：本地素材无字幕 → 播放器可用（倍速/循环/AB），导入字幕后逐句精听
+        <div className="flex flex-col gap-3 md:flex-row">
+          <div className="shrink-0 md:w-[360px]">
+            <div className="space-y-3 rounded-card border border-border bg-surface p-4">
+              <AudioPlayerPanel />
+              <div className="rounded-btn border border-dashed border-border p-3 text-xs text-muted">
+                <p>该素材无字幕：可播放、变速、整篇/区间循环。</p>
+                <p className="mt-1">导入字幕（.srt / .json）后可逐句精听与听写（离线可用）。</p>
+                <button
+                  type="button"
+                  onClick={() => subtitleRef.current?.click()}
+                  className="mt-2 flex items-center gap-1 rounded-btn border border-border px-2.5 py-1 text-xs text-muted hover:bg-bg hover:text-text"
+                >
+                  <Upload className="h-3.5 w-3.5" /> 导入字幕
+                </button>
+                <input
+                  ref={subtitleRef}
+                  type="file"
+                  accept=".srt,.vtt,.json,text/plain,application/json"
+                  className="hidden"
+                  onChange={(event) => void importSubtitle(event.target.files?.[0])}
+                />
+              </div>
+            </div>
+          </div>
+          <div className="flex min-h-[30vh] min-w-0 flex-1 items-center justify-center rounded-card border border-dashed border-border p-6 text-center text-xs text-muted">
+            无字幕 → 暂不显示逐句文本（可先播放熟悉语音，或导入字幕后精听）
+          </div>
+        </div>
+      ) : !transcript ? (
         <div className="flex min-h-[36vh] flex-col items-center justify-center gap-3 rounded-card border border-dashed border-border p-8 text-center">
           <p className="text-sm text-muted">该素材尚未转写，请先转写后再精听</p>
           <button
@@ -248,11 +305,11 @@ export default function PlayerPage() {
               lines={transcript.lines}
               showTranslation={showTranslation}
               onWordClick={(word, lineIndex) => {
-                setWordSource(listeningSource("听力", material?.title ?? "素材", lineIndex));
+                setWordSource(listeningSource("听力", material.title, lineIndex));
                 setWordOpen(word);
               }}
               onSelectionChange={setSelection}
-              onAddClip={(index) => void addClipFromLine(index)}
+              onAddClip={isLocal ? undefined : (index) => void addClipFromLine(index)}
             />
           </div>
         </div>

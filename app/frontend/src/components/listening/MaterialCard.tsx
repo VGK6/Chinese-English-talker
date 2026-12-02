@@ -81,6 +81,18 @@ export default function MaterialCard({
         >
           听写
         </button>
+        {isMobile && (
+          // S6.5（FIX-M5 · E1）：手机端显示 [导出素材包]（原生 Filesystem + 分享面板）
+          <button
+            type="button"
+            onClick={onExport}
+            className="rounded-btn border border-border px-2 py-1 text-xs text-muted hover:bg-bg hover:text-text"
+            aria-label="导出素材包"
+            title="导出素材包（保存到手机/分享）"
+          >
+            <Download className="h-3.5 w-3.5" />
+          </button>
+        )}
         {!isMobile && (
           <>
             <button
@@ -128,7 +140,7 @@ export default function MaterialCard({
         )}
       </div>
       {isMobile && (
-        <p className="mt-2 text-[11px] text-muted">手机端：转写/编辑/译文/删除请到 PC 端操作</p>
+        <p className="mt-2 text-[11px] text-muted">手机端：转写/编辑/译文/删除请到 PC 端操作（导出素材包可直接保存到手机；音频可连 PC 在线播放）</p>
       )}
       <div className="mt-2 flex items-center gap-1 text-[11px] text-muted">
         <BookOpenCheck className="h-3 w-3" />

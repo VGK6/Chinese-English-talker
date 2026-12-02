@@ -25,6 +25,11 @@ function readBase64(blob: Blob): Promise<string> {
   });
 }
 
+/** S6.5：Blob → base64（Filesystem 写入 / 本地素材音频需要共享，导出供 materials-local 复用） */
+export function blobToBase64(blob: Blob): Promise<string> {
+  return readBase64(blob);
+}
+
 async function nativeSave(blob: Blob, filename: string): Promise<SaveResult> {
   const { Filesystem, Directory } = await import("@capacitor/filesystem");
   const { Share } = await import("@capacitor/share");
