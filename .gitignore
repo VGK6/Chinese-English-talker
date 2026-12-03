@@ -50,3 +50,6 @@ out-resources/English/sessions/
 out-resources/English/translation_cache.json
 out-resources/English/.docx_review/
 out-resources/English/bug/
+# S6.8/D：Windows 便携包安装文件（体积大，不入 git；构建脚本与说明见 release-version/tools/build-windows-package.ps1）
+release-version/*/windows/*.zip
+release-version/*/windows/_stage/
