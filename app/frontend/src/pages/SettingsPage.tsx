@@ -1,11 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useTheme, type ThemeMode } from "../hooks/useTheme";
 import { useIsMobile } from "../hooks/useIsMobile";
-import { db } from "../lib/db";
-import { getSetting, getLearningSettings, saveLearningSettings, setSetting, type LearningSettings } from "../lib/settings";
-import { applyImport, downloadExport, buildExportFile, exportFileName, hasSnapshot, previewImport, restoreSnapshot } from "../lib/export-import";
+import { setSetting, type LearningSettings } from "../lib/settings";
 import type { ExportFile, MergePlan } from "../lib/merge";
-import { clearAllLearning } from "../lib/decks";
 import {
   formatMarkerTime,
   getMarkers,
@@ -16,10 +13,21 @@ import {
 import Modal from "../components/Modal";
 import ConfirmDialog from "../components/ConfirmDialog";
 import ModelSettingsSection from "../components/ModelSettingsSection";
+import ImportPreviewPanel from "../components/settings/ImportPreviewPanel";
 import { toast } from "../components/Toast";
 import { fetchSecurityStatus, generateApiToken, getApiBase, getApiToken, joinApiUrl, setApiBase, setApiToken, type SecurityStatus } from "../lib/api-base";
 import { getTtsSettings, listTtsVoices, saveTtsSettings, type TtsVoice } from "../lib/chat-api";
 import { percentFromVoiceRate, voiceRateFromPercent } from "../lib/voice";
+import {
+  applyImportFile,
+  clearLearningData,
+  exportLearningData,
+  hasPreImportSnapshot,
+  loadSettingsView,
+  previewImportFile,
+  restorePreImportSnapshot,
+  saveLearning as saveLearningSettingsToStore,
+} from "../lib/settingsStore";
 
 const MODE_LABELS: Record<ThemeMode, string> = {
   system: "跟随系统",
@@ -47,8 +55,7 @@ export default function SettingsPage() {
   const [ttsSaving, setTtsSaving] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [importing, setImporting] = useState(false);
-  const [importData, setImportData] = useState<{ file: ExportFile; plan: MergePlan; fileName: string } | null>(null);
-  const [useFileSettings, setUseFileSettings] = useState(false);
+  const [importData, setImportData] = useState<{ file: ExportFile; plan: MergePlan; fileName: string } | null>(null);  const [useFileSettings, setUseFileSettings] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [confirmRestore, setConfirmRestore] = useState(false);
   const [syncHelpOpen, setSyncHelpOpen] = useState(false);
@@ -66,11 +73,11 @@ export default function SettingsPage() {
 
   useEffect(() => {
     void (async () => {
-      const s = await getLearningSettings();
+      const { learning: s, chatRounds } = await loadSettingsView();
       setLearning(s);
       setNewTarget(String(s.dailyNewTarget));
       setReviewLimit(String(s.dailyReviewLimit));
-      setChatRounds(String(await getSetting<number>("chatContextRounds", 10)));
+      setChatRounds(String(chatRounds));
       setPersist(await getPersistStatus());
     })();
   }, []);
@@ -146,11 +153,11 @@ export default function SettingsPage() {
 
   useEffect(() => {
     void (async () => {
-      const s = await getLearningSettings();
+      const { learning: s, chatRounds } = await loadSettingsView();
       setLearning(s);
       setNewTarget(String(s.dailyNewTarget));
       setReviewLimit(String(s.dailyReviewLimit));
-      setChatRounds(String(await getSetting<number>("chatContextRounds", 10)));
+      setChatRounds(String(chatRounds));
       setPersist(await getPersistStatus());
       setApiBaseInput(getApiBase());
       setApiTokenInput(getApiToken());
@@ -183,7 +190,7 @@ export default function SettingsPage() {
     }
     setSaving(true);
     try {
-      const saved = await saveLearningSettings({ dailyNewTarget: n, dailyReviewLimit: r });
+      const saved = await saveLearningSettingsToStore({ dailyNewTarget: n, dailyReviewLimit: r });
       setLearning(saved);
       toast("已保存，下次生成队列生效");
     } finally {
@@ -192,19 +199,15 @@ export default function SettingsPage() {
   };
 
   const doExport = async () => {
-    const file = await buildExportFile();
-    const name = exportFileName();
-    const saved = await downloadExport(file, name);
-    void saved;
+    const { fileName } = await exportLearningData();
     setMarkers(getMarkers());
-    toast(`已导出 ${name}`);
+    toast(`已导出 ${fileName}`);
   };
 
   const onFilePicked = async (file: File) => {
     try {
-      const raw = JSON.parse(await file.text()) as unknown;
-      const { file: parsed, plan } = await previewImport(raw);
-      setImportData({ file: parsed, plan, fileName: file.name });
+      const preview = await previewImportFile(file);
+      setImportData(preview);
       setUseFileSettings(false);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -216,7 +219,7 @@ export default function SettingsPage() {
     if (!importData) return;
     setImporting(true);
     try {
-      const result = await applyImport(importData.file, useFileSettings);
+      const result = await applyImportFile(importData.file, useFileSettings);
       const extra = importData.plan.createdDeckIds.length > 0 ? `，新建词书 ${importData.plan.createdDeckIds.length} 本` : "";
       const buildCards = importData.plan.newCardKeys.length > 0 ? `，补建卡片 ${importData.plan.newCardKeys.length} 张` : "";
       toast(
@@ -614,25 +617,7 @@ export default function SettingsPage() {
           </button>
 
           {importData && (
-            <div className="rounded-btn bg-bg p-3 text-xs leading-relaxed">
-              <div className="mb-1 text-muted">
-                来源：{importData.file.source.device === "phone" ? "手机" : "PC"}
-                {importData.file.source.appVersion ? `（v${importData.file.source.appVersion}）` : ""} · 导出时间：
-                {new Date(importData.file.exportedAt).toLocaleString("zh-CN")} · 文件版本 {importData.file.version}
-              </div>
-              {!Array.isArray(importData.file.wrongWords) && (
-                <div className="mb-1 text-amber-600">旧版文件（不含错题本），错题本按 0 条处理</div>
-              )}
-              <div>新增日志 {importData.plan.newLogCount} 条 · 重复跳过 {importData.plan.duplicateLogCount} 条</div>
-              <div>补建卡片 {importData.plan.newCardKeys.length} 张 · 新建自定义词书 {importData.plan.createdDeckIds.length} 本 · 错题本新增 {importData.plan.newWrongWordCount} 条</div>
-              {importData.plan.deckWordAdds.length > 0 && (
-                <div>词书词表新增：{importData.plan.deckWordAdds.map((w) => `+${w.added}`).join("、")} 词</div>
-              )}
-              <label className="mt-2 flex items-center gap-2">
-                <input type="checkbox" checked={useFileSettings} onChange={(e) => setUseFileSettings(e.target.checked)} />
-                使用文件中的学习设置（默认保留本地设置）
-              </label>
-            </div>
+            <ImportPreviewPanel data={importData} useFileSettings={useFileSettings} onToggleUseFileSettings={setUseFileSettings} />
           )}
         </div>
       </Modal>
@@ -645,12 +630,12 @@ export default function SettingsPage() {
         onCancel={() => setConfirmRestore(false)}
         onConfirm={() => {
           setConfirmRestore(false);
-          void hasSnapshot().then((ok) => {
+          void hasPreImportSnapshot().then((ok) => {
             if (!ok) {
               toast("没有可用的导入前备份");
               return;
             }
-            void restoreSnapshot().then((done) => toast(done ? "已恢复导入前备份" : "恢复失败"));
+            void restorePreImportSnapshot().then((done) => toast(done ? "已恢复导入前备份" : "恢复失败"));
           });
         }}
       />
@@ -663,7 +648,7 @@ export default function SettingsPage() {
         onCancel={() => setConfirmClear(false)}
         onConfirm={() => {
           setConfirmClear(false);
-          void clearAllLearning().then(() => toast("学习数据已清除"));
+          void clearLearningData().then(() => toast("学习数据已清除"));
         }}
       />
     </section>

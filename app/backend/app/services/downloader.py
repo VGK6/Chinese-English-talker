@@ -20,6 +20,10 @@ from .models import DownloadTask
 
 _AUDIO_EXTS = (".mp3", ".ogg", ".oga", ".flac", ".m4a", ".wav", ".aac", ".opus", ".wma")
 
+# S6.7（FIX-Q7）：任务表上限（超出淘汰最旧的终态任务）与终态集合
+_MAX_TASKS = 200
+_TERMINAL_STATUSES = {"done", "error", "cancelled"}
+
 
 def safe_filename(name: str, max_len: int = 60) -> str:
     base = re.sub(r"[^\w一-鿿-]+", "_", (name or "")).strip("_")
@@ -53,7 +57,11 @@ def is_safe_url(url: str) -> bool:
 
 
 class DownloadManager:
-    """线程任务注册表：submit → 后台下载 → 轮询状态 → 完成后回调 on_done。"""
+    """线程任务注册表：submit → 后台下载 → 轮询状态 → 完成后回调 on_done。
+
+    S6.7（FIX-Q7）：任务表有上限（默认 200），超出时按插入顺序淘汰已终态任务（运行中任务保留），
+    避免长期运行/反复下载导致内存无界增长。
+    """
 
     def __init__(self, cfg: dict, on_done: Optional[Callable[[DownloadTask], None]] = None):
         self.cfg = cfg
@@ -63,8 +71,22 @@ class DownloadManager:
         self._lock = threading.Lock()
         self._reserved: set[str] = set()
 
+    def _prune(self) -> None:
+        """保持任务表不超过 _MAX_TASKS：只淘汰终态任务，不动运行中/暂停中的任务。"""
+        if len(self._tasks) <= _MAX_TASKS:
+            return
+        for task_id in list(self._tasks.keys()):
+            if len(self._tasks) <= _MAX_TASKS:
+                break
+            task = self._tasks.get(task_id)
+            if task is not None and task.status in _TERMINAL_STATUSES:
+                self._tasks.pop(task_id, None)
+                self._controls.pop(task_id, None)
+                self._reserved.discard(task.save_path)
+
     def list(self) -> list[DownloadTask]:
         with self._lock:
+            self._prune()
             return list(self._tasks.values())
 
     def get(self, task_id: str) -> DownloadTask | None:
@@ -89,6 +111,7 @@ class DownloadManager:
             save_path=str(path), status="pending", progress=0.0,
         )
         with self._lock:
+            self._prune()
             self._tasks[task.id] = task
         self._start(task)
         return task

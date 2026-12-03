@@ -1,6 +1,6 @@
 # Chinese-English Talker · 四六级/考研英语一体化学习应用
 
-> 阶段：S0 底座 → S1 单词 → S2 听力 → S1.5 三环节（错题本）→ S3 对话文字 → S4 语音对话 → S5 打通与同步 → S6 安卓封装 → S6.5 手机端修复 → **S6.6 安全加固** · 应用版本 **0.7.1** · 契约 **V0.2.0**（未变）
+> 阶段：S0 底座 → S1 单词 → S2 听力 → S1.5 三环节（错题本）→ S3 对话文字 → S4 语音对话 → S5 打通与同步 → S6 安卓封装 → S6.5 手机端修复 → **S6.6 安全加固** · 应用版本 **0.7.2** · 契约 **V0.2.0**（未变）
 > 本文件是**仓库门户（唯一摘要源）**：安装与运行的完整步骤见 `release-version/<版本>/02-安装与运行.md`；开发/自测/FAQ 见 `app/docs/README.md`；阶段记录见 `WorkLog/`。
 
 ## 1. 这是什么
@@ -66,7 +66,36 @@ T11 全面测评发现「局域网默认可访问 + API 无认证 + 素材包路
 
 ## 6. 版本与验收
 
-- 应用版本 **0.7.1**：`backend/app/main.py`、`backend/app/__init__.py`、`backend/app/config.py`、`shared/contracts/version.json`、`frontend/package.json`、`frontend/src/lib/export-import.ts`、Android `versionName 0.7.1 / versionCode 4`
+- 应用版本 **0.7.2**：唯一手改点 `app/shared/contracts/version.json`，其余 9 处由 `node scripts/sync-version.mjs` 同步（`--check` 供 CI 门禁）：`backend/app/{__init__,main,config}.py`、`frontend/package.json`、`frontend/src/lib/export-import.ts`、Android `versionName/versionCode`、本文件、`app/docs/README.md`、`tests/verify_s3_api.py`
 - 契约 **V0.2.0**（字段权威：`app/shared/contracts/contract.md`）
 - 阶段记录：`WorkLog/Logs/<Sx>/`；测评报告：`WorkLog/测评结果/`；发布包：`release-version/`
-- 构建/自测：`cd app\frontend && npm run typecheck && npx vitest run && npm run build`；后端 `compileall` + `tests/test_s0_checks.py`、`tests/test_s6_6_security.py`、`tests/verify_s2|s3|s4_api.py`
+
+## 7. 开发质量护栏（S6.7）
+
+后续改动有自动化护栏，不再依赖人工记忆：
+
+| 护栏 | 命令 / 位置 | 说明 |
+| --- | --- | --- |
+| 类型检查 | `cd app/frontend && npm run typecheck` | TS strict，0 error 门禁 |
+| 代码规范 | `npm run lint` | ESLint flat config（TS + React Hooks）；0 error，历史告警不阻断 |
+| 单测 + 组件测试 | `npx vitest run` | 115 例：lib 纯逻辑（node）+ 页面/组件（jsdom + Testing Library，StudyPage 三环节 / ChatRoom SSE+纠错 / 导入预览） |
+| 构建 | `npm run build` | Vite 生产构建 + PWA 预缓存校验 |
+| 后端语法/安全 | `python -m compileall -q app tests`、`python tests/test_s6_6_security.py` | 安全回归 37 项（令牌/限流/穿越/白名单） |
+| E2E（无浏览器） | `node tests/e2e/smoke.e2e.mjs`、`node tests/e2e/security.e2e.mjs` | 冒烟（版本/接口）+ 安全链路（401/200/docs 404/429/穿越） |
+| 版本一致性 | `node scripts/sync-version.mjs --check` | 改一处→全处一致；CI 校验 |
+| CI | `.github/workflows/ci.yml`、`nightly.yml` | push/PR：web(typecheck/lint/test/build) + backend(compileall/安全测试) + version；夜间跑 E2E |
+
+> 3 个高风险页面（`StudyPage`/`ChatRoomPage`/`SettingsPage`）已收敛到 `lib/{studyStore,chatStore,settingsStore}.ts`，页面不再直接操作 Dexie 多表；其余 8 个直连页面（`DictationPage`/`ListeningPage`/`WordsPage`/`ChatPage`/`FavoritesPage`/`InboxPage`/`StatsPage`/`WrongBookPage`）按计划渐进迁移。
+
+## 8. 构建/自测速查
+
+```bat
+cd app\frontend && npm run typecheck && npm run lint && npx vitest run && npm run build
+cd app\backend && .\.venv\Scripts\python.exe -m compileall -q app tests
+.\.venv\Scripts\python.exe -X utf8 tests\test_s0_checks.py
+.\.venv\Scripts\python.exe -X utf8 tests\test_s6_6_security.py
+node scripts\sync-version.mjs --check
+node tests\e2e\smoke.e2e.mjs
+node tests\e2e\security.e2e.mjs
+```
+

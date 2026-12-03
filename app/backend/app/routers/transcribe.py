@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import threading
+import time
 import uuid
 from pathlib import Path
 from typing import Optional
@@ -20,6 +21,40 @@ _cancels: dict[str, threading.Event] = {}
 # FIX-04：同素材运行中的任务复用（并发保护，避免重复线程竞写 transcript）
 _active_by_material: dict[str, str] = {}
 _lock = threading.Lock()
+
+# S6.7（FIX-Q7）：任务表上限 200 + 终态任务保留 1 小时（超出淘汰最旧的终态任务，运行中不动）
+_MAX_TASKS = 200
+_TERMINAL_TTL_S = 3600.0
+_TERMINAL_STATUSES = {"done", "error", "cancelled"}
+
+
+def _prune_tasks(now: float | None = None) -> None:
+    """限制内存中的转写任务数；调用方需持有 _lock。"""
+    current = time.time() if now is None else now
+    for task_id in list(_tasks.keys()):
+        state = _tasks.get(task_id)
+        if state is None:
+            continue
+        status = str(state.get("status") or "")
+        created = float(state.get("createdAt") or current)
+        if status in _TERMINAL_STATUSES and current - created > _TERMINAL_TTL_S:
+            _tasks.pop(task_id, None)
+            _cancels.pop(task_id, None)
+            material_id = state.get("material_id")
+            if material_id and _active_by_material.get(material_id) == task_id:
+                _active_by_material.pop(material_id, None)
+    if len(_tasks) <= _MAX_TASKS:
+        return
+    for task_id in list(_tasks.keys()):
+        if len(_tasks) <= _MAX_TASKS:
+            break
+        state = _tasks.get(task_id)
+        if state is not None and str(state.get("status") or "") in _TERMINAL_STATUSES:
+            _tasks.pop(task_id, None)
+            _cancels.pop(task_id, None)
+            material_id = state.get("material_id")
+            if material_id and _active_by_material.get(material_id) == task_id:
+                _active_by_material.pop(material_id, None)
 
 
 def _cfg() -> dict:
@@ -42,6 +77,7 @@ def start_transcribe(body: TranscribeBody):
         raise HTTPException(status_code=404, detail="音频文件缺失")
 
     with _lock:
+        _prune_tasks()
         active_id = _active_by_material.get(body.material_id)
         if active_id is not None:
             active = _tasks.get(active_id)
@@ -55,6 +91,7 @@ def start_transcribe(body: TranscribeBody):
             "progress": 0.0,
             "error": "",
             "material_id": body.material_id,
+            "createdAt": time.time(),
         }
         cancel = threading.Event()
         _tasks[task_id] = state

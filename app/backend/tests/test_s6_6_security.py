@@ -164,7 +164,12 @@ def test_docs_off_in_lan() -> None:
         local_mod = importlib.reload(main_mod)
         check("本机模式仍保留 /docs 与 /openapi.json",
               local_mod.app.docs_url == "/docs" and local_mod.app.openapi_url == "/openapi.json")
-        check("main APP_VERSION = 0.7.1", local_mod.APP_VERSION == "0.7.1", local_mod.APP_VERSION)
+        # S6.7：版本以单一来源（shared/contracts/version.json）为准，不在测试里硬编码
+        shared_version = json.loads(
+            (BACKEND_DIR.parent / "shared" / "contracts" / "version.json").read_text(encoding="utf-8").replace("\ufeff", "")
+        )
+        check("main APP_VERSION 与 version.json 一致", local_mod.APP_VERSION == shared_version["backend"],
+              f'{local_mod.APP_VERSION} vs {shared_version["backend"]}')
         importlib.reload(main_mod)
     finally:
         if old_lan is None:

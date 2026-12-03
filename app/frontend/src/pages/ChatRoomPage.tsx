@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Loader2, MessageCircle, Mic, RefreshCw, Send, Square, Volume2, X } from "lucide-react";
-import { db } from "../lib/db";
 import { sceneById } from "../lib/scenes";
+import { listLearnedWords } from "../lib/chatStore";
 import {
   correctChat,
   getConversation,
@@ -171,8 +171,7 @@ export default function ChatRoomPage() {
         setTargets(data.words ?? []);
         setTargetsDeck(data.deck ?? "");
         void (async () => {
-          const cards = await db.cards.toArray();
-          const learned = cards.filter((c) => c.deck === (data.deck ?? "") && c.reps > 0).map((c) => c.word);
+          const learned = await listLearnedWords(data.deck ?? "");
           setAllTargets(learned);
         })();
       }

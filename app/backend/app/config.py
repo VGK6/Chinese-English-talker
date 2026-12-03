@@ -20,7 +20,7 @@ LOG_DIR = BACKEND_DIR / "logs"
 DEFAULT_CONFIG: dict[str, Any] = {
     "app": {
         "name": "Chinese-English Talker",
-        "version": "0.7.1",
+        "version": "0.7.2",
     },
     "server": {
         "host": "127.0.0.1",
@@ -37,6 +37,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "lan_mode": False,
     },
     # 命名空间占位（计划 T0.3）：llm / tts / asr / listen / search
+    # TODO(0.8): 兼容期字段——S3 起由 resources.*（llm_source/cloud/base_url/...）取代，
+    #            llm.* 仅用于旧配置回落（resolve_llm 内），0.8 版本将移除。
     "llm": {
         "source": "cloud",
         "cloud": {"base_url": "", "api_key": "", "model": ""},
@@ -88,6 +90,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "asr_model_dir": "",
         "asr_model": "small",
     },
+    # S6.7（FIX-Q7）：安全性配置（config 驱动；铁则 #12：新键进 DEFAULT_CONFIG）
+    "security": {
+        # lan 模式下允许「打开目录/扫描模型/启动引擎」的额外根目录（追加到内置默认）
+        "allowed_roots": [],
+    },
 }
 
 
@@ -101,7 +108,10 @@ def resources(cfg: dict[str, Any]) -> dict[str, Any]:
 
 
 def _legacy_llm_source(cfg: dict[str, Any]) -> str:
-    """旧版 llm.source（cloud/local）映射到 S3 三来源。"""
+    """旧版 llm.source（cloud/local）映射到 S3 三来源。
+
+    TODO(0.8): 旧版 llm.* 兼容期字段——仅在 resources.llm_source 缺失时回落；新配置请写 resources.*。
+    """
     llm = cfg.get("llm") or {}
     source = str(llm.get("source") or "cloud")
     return "llamacpp" if source == "local" else "cloud"

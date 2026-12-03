@@ -1,6 +1,6 @@
-import type { Card, Deck, ReviewLog, WrongWord } from "@contracts";
+import type { Card, Deck, ReviewLog, WordRecord, WrongWord } from "@contracts";
 import { CONTRACT_VERSION } from "@contracts";
-import { db, type ReviewLogRow, type SnapshotRow } from "./db";
+import { db, type InboxRow, type ReviewLogRow, type SettingsRow, type SnapshotRow } from "./db";
 import { invalidateWordLookup } from "./dict";
 import { markLastExport } from "./data-guard";
 import { getLearningSettings, saveLearningSettings } from "./settings";
@@ -20,7 +20,7 @@ import { newCardRow } from "./srs";
 import { saveBlob } from "./save-blob";
 
 const SNAPSHOT_ID = "pre-import";
-const APP_VERSION = "0.7.1";
+const APP_VERSION = "0.7.2";
 
 /** S5：导出文件名带日期（蓝图 §4.5/验收 §8.3）——learning-export-YYYY-MM-DD.json */
 export function exportFileName(date: Date = new Date()): string {
@@ -63,12 +63,12 @@ export async function downloadExport(file: ExportFile, filename = exportFileName
 }
 
 interface SnapshotData {
-  words: unknown[];
+  words: WordRecord[];
   cards: Card[];
   logs: ReviewLogRow[];
   decks: Deck[];
-  inbox: unknown[];
-  settings: unknown[];
+  inbox: InboxRow[];
+  settings: SettingsRow[];
   wrongWords: WrongWord[];
 }
 
@@ -106,12 +106,12 @@ export async function restoreSnapshot(): Promise<boolean> {
       await db.inbox.clear();
       await db.settings.clear();
       await db.wrongWords.clear();
-      for (let i = 0; i < data.words.length; i += 1000) await db.words.bulkPut(data.words.slice(i, i + 1000) as never[]);
+      for (let i = 0; i < data.words.length; i += 1000) await db.words.bulkPut(data.words.slice(i, i + 1000));
       for (let i = 0; i < data.cards.length; i += 1000) await db.cards.bulkPut(data.cards.slice(i, i + 1000));
-      for (let i = 0; i < data.logs.length; i += 2000) await db.reviewLogs.bulkPut(data.logs.slice(i, i + 2000) as ReviewLogRow[]);
+      for (let i = 0; i < data.logs.length; i += 2000) await db.reviewLogs.bulkPut(data.logs.slice(i, i + 2000));
       await db.decks.bulkPut(data.decks);
-      for (let i = 0; i < data.inbox.length; i += 500) await db.inbox.bulkPut(data.inbox.slice(i, i + 500) as never[]);
-      await db.settings.bulkPut(data.settings as never[]);
+      for (let i = 0; i < data.inbox.length; i += 500) await db.inbox.bulkPut(data.inbox.slice(i, i + 500));
+      await db.settings.bulkPut(data.settings);
       if (Array.isArray(data.wrongWords) && data.wrongWords.length > 0) await db.wrongWords.bulkPut(data.wrongWords);
     }
   );

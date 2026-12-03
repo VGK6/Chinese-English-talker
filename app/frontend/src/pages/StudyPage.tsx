@@ -3,13 +3,11 @@ import { useNavigate } from "react-router-dom";
 import { useLiveQuery } from "dexie-react-hooks";
 import { CheckCircle2, Heart, SkipForward, Volume2, X, XCircle } from "lucide-react";
 import type { Card, WordRecord } from "@contracts";
-import { db } from "../lib/db";
 import { findWordRecord } from "../lib/dict";
-import { markLastStudy } from "../lib/data-guard";
+import { getCard, getDecks, settleCard } from "../lib/studyStore";
 import { getStudyQueue, saveStudyQueue, type StageScores, type StudyQueue } from "../lib/settings";
-import { rateCard, valueToRating, type RatingValue } from "../lib/srs";
-import { canSettle, computeRating, needsWrongEntry, nextStagePosition, stageProgress, type StageNo } from "../lib/stages";
-import { recordWrong } from "../lib/wrongbook";
+import type { RatingValue } from "../lib/srs";
+import { canSettle, needsWrongEntry, nextStagePosition, stageProgress, type StageNo } from "../lib/stages";
 import { englishVoiceReady, initSpeech, speak, voiceAvailable } from "../lib/speaker";
 import { toggleFavorite } from "../lib/decks";
 import { toast } from "../components/Toast";
@@ -51,7 +49,7 @@ export default function StudyPage() {
   const busyRef = useRef(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  const decks = useLiveQuery(() => db.decks.toArray(), []);
+  const decks = useLiveQuery(() => getDecks(), []);
 
   useEffect(() => {
     initSpeech();
@@ -128,7 +126,7 @@ export default function StudyPage() {
     let alive = true;
     shownAtRef.current = Date.now();
     void (async () => {
-      const c = await db.cards.get(currentKey);
+      const c = await getCard(currentKey);
       if (!alive) return;
       if (!c) {
         void skipMissing(currentKey);
@@ -169,28 +167,16 @@ export default function StudyPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pos.stage, queue, voiceChecked]);
 
-  /** 三环节齐全 → 统一结算一次：事务写卡 + 日志 + 错题本（T1.5-9a 原子化） */
+  /** 三环节齐全 → 统一结算一次（S6.7：事务移入 studyStore，页面不再直连 Dexie） */
   const settleIfReady = useCallback(
     async (cardKey: string, done: Record<string, StageScores>): Promise<Record<string, StageScores>> => {
       const s = done[cardKey];
       if (!s || !canSettle(s)) return done;
-      const c = await db.cards.get(cardKey);
-      if (!c) return { ...done, [cardKey]: { ...s, settled: true } };
-      const now = new Date();
-      const rating = computeRating(s);
-      const next = rateCard(c, rating, now);
-      const isWrong = needsWrongEntry(s);
-      await db.transaction("rw", db.cards, db.reviewLogs, db.wrongWords, async () => {
-        await db.cards.put(next);
-        await db.reviewLogs.add({
-          cardKey,
-          rating: valueToRating(rating),
-          reviewedAt: now.toISOString(),
-          elapsedMs: Math.max(0, Math.round(now.getTime() - shownAtRef.current)),
-        });
-        if (isWrong) await recordWrong(next.word, next.deck, now);
+      await settleCard({
+        cardKey,
+        scores: s,
+        elapsedMs: Date.now() - shownAtRef.current,
       });
-      markLastStudy(now);
       return { ...done, [cardKey]: { ...s, settled: true } };
     },
     []

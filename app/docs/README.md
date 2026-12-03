@@ -1,6 +1,6 @@
 # Chinese-English Talker · 使用说明（S5 · 单词 + 听力 + 对话 + 语音 + 同步）
 
-> 阶段：S0 底座 → S1 单词 → S2 听力 → S1.5 三环节（错题本）→ S3 对话文字 → S4 语音对话 → S5 打通与同步 → S6 安卓封装 → S6.5 手机端修复 → **S6.6 安全加固** · 应用版本 **0.7.1** · 契约 V0.2.0
+> 阶段：S0 底座 → S1 单词 → S2 听力 → S1.5 三环节（错题本）→ S3 对话文字 → S4 语音对话 → S5 打通与同步 → S6 安卓封装 → S6.5 手机端修复 → **S6.6 安全加固** · 应用版本 **0.7.2** · 契约 V0.2.0
 > 本文件说明环境准备、启动/停止、功能入口、自测清单与常见问题。完整阶段记录见 `WorkLog/Logs/`。
 > 说明：**安装/运行的完整步骤以 `release-version/<版本>/02-安装与运行.md` 为唯一权威源**（本文件只保留开发视角的速查与自测，避免多处漂移）。
 
@@ -173,7 +173,7 @@ python -m venv .venv
 ## 9. 契约与版本
 
 - 契约版本：`app/shared/contracts/version.json`（**V0.2.0**，未变；S4 新增 /api/asr、/api/tts、/api/tts/voices、/api/settings/tts 属新增接口，数据契约不变；S5 无接口变更）；
-- 应用版本：**0.7.1**（`main.py APP_VERSION` / `app/__init__.py` / `config.py` / `package.json` / `version.json` / `export-import.ts`；Android `versionName 0.7.1` / `versionCode 4`）；
+- 应用版本：**0.7.2**（唯一手改点 `app/shared/contracts/version.json`；其余由 `node scripts/sync-version.mjs` 同步到 `main.py APP_VERSION` / `app/__init__.py` / `config.py` / `package.json` / `export-import.ts` / Android `versionName 0.7.2`+`versionCode 702` / 两份 README / `tests/verify_s3_api.py`；`--check` 供 CI 门禁）；
 - 字段权威：`app/shared/contracts/contract.md`（Transcript/Line/Word、WordRecord、Card、ReviewLog、Deck、MaterialManifest、Message）。
 - 语音（S4）：TTS 用 edge-tts 在线合成（`config.json` `tts.voice/rate`，默认 `en-US-AriaNeural`/1.0）；ASR 短语音（`/api/asr`）固定 **CPU int8**（8GB 显存与 llama.cpp 不冲突，全局串行）；S2 长转写仍按 `asr.device` 走 GPU。
 - 同步（S5）：学习数据仅存本机 IndexedDB，手动导出/导入（合并语义：日志按 (cardKey, 时间) 去重、卡片由合并日志重放重建、自定义词书并集、错题本取 max/较新；导入前自动快照）；生词本不参与导出、不计入学习进度（转入词书后才建卡）。
@@ -190,6 +190,23 @@ python -m venv .venv
 | 路径/执行防护 | 素材包 id 白名单 + 库根包含校验；llama 引擎必须是 `llama-server(.exe)`，lan 模式限允许目录；改云端 `base_url` 必须重输 API Key |
 | APK | `allowBackup=false`（0.7.1 起）；仍为 debug 签名（正式分发前换 release 签名） |
 | 隐私数据流 | 云端 LLM（对话内容）、edge-tts（播报文本）、Internet Archive（下载 IP）为外部服务；`config.json` 的 API Key 明文存储（已 gitignore） |
+
+## 9.2 开发质量护栏（S6.7）
+
+| 护栏 | 命令 | 说明 |
+| --- | --- | --- |
+| 类型检查 | `npm run typecheck` | TS strict 0 error |
+| 代码规范 | `npm run lint` | ESLint flat config（TS + React Hooks）；0 error，历史告警不阻断 |
+| 单测 + 组件测试 | `npx vitest run` | 115 例：lib（node）+ 页面/组件（jsdom + Testing Library：StudyPage 三环节 / ChatRoom 流式+纠错 / 导入预览） |
+| 构建 | `npm run build` | Vite 生产构建 + PWA 预缓存 |
+| 后端 | `python -m compileall -q app tests` + `python tests/test_s6_6_security.py` | 安全回归 37 项 |
+| E2E（无浏览器） | `node tests/e2e/smoke.e2e.mjs`、`node tests/e2e/security.e2e.mjs` | 冒烟 + 安全链路（401/200/docs 404/429/穿越） |
+| 版本一致性 | `node scripts/sync-version.mjs --check` | 单一来源 `shared/contracts/version.json`，改一处同步 10 处 |
+| CI | `.github/workflows/{ci,nightly}.yml` | push/PR：web + backend + version；夜间 E2E |
+
+- 3 个高风险页面已收敛到 `lib/studyStore.ts`、`lib/chatStore.ts`、`lib/settingsStore.ts`（页面不再直接操作 Dexie 多表）；
+- 其余 8 个直连页面（Dictation/Listening/Words/Chat/Favorites/Inbox/Stats/WrongBook）按计划渐进迁移；
+- 任务表上限：下载 200 / 转写 200（+1h 终态 TTL）；`security.allowed_roots` 改为 config 驱动；旧 `llm.*` 字段已标注 `TODO(0.8)` 兼容期。
 
 ## 10. 安卓 App / PWA（S6 · S6.5 · S6.6）
 

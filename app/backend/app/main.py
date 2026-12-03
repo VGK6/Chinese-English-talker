@@ -22,7 +22,7 @@ from .security import lan_mode
 from .services import llama_server
 
 APP_NAME = "Chinese-English Talker"
-APP_VERSION = "0.7.1"
+APP_VERSION = "0.7.2"
 
 logger = logging.getLogger(__name__)
 

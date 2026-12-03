@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 import { fileURLToPath } from "node:url";
@@ -64,6 +64,16 @@ export default defineConfig({
       // 契约 types.ts 直连（T01-06 方案 A，用户已批准）
       "@contracts": fileURLToPath(new URL("../shared/contracts/types.ts", import.meta.url)),
     },
+  },
+  // S6.7（FIX-Q1）：页面/组件测试用 jsdom；lib 纯逻辑测试保持 node（既有 103 例零改动）
+  test: {
+    environment: "node",
+    setupFiles: ["./src/test/setup.ts"],
+    include: ["src/**/*.test.{ts,tsx}"],
+    environmentMatchGlobs: [
+      ["src/pages/**/*.test.tsx", "jsdom"],
+      ["src/components/**/*.test.tsx", "jsdom"],
+    ],
   },
   server: {
     port: 5173,

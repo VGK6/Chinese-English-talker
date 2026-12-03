@@ -94,14 +94,35 @@ def _backend_dir() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
+def _exists_dir(path: Path) -> bool:
+    try:
+        return path.is_dir()
+    except OSError:
+        return False
+
+
 def allowed_roots(cfg: dict[str, Any] | None = None) -> list[Path]:
-    """lan 模式允许的路径根（引擎目录 / 模型目录 / ASR 目录 / 素材库）。"""
+    """lan 模式允许的路径根（引擎目录 / 模型目录 / ASR 目录 / 素材库 / config 追加）。
+
+    S6.7（FIX-Q7）：改为配置驱动——`security.allowed_roots`（列表）追加到内置默认；
+    内置默认只保留**真实存在**的目录（后端目录始终保留），不再硬编码不存在的路径。
+    """
     cfg = cfg or {}
-    roots: list[Path] = [
+    roots: list[Path] = []
+    builtin_candidates: list[Path] = [
+        _backend_dir(),
         Path("D:/llamacpp"),
         Path(os.environ.get("LOCALAPPDATA", "")) / "llamacpp",
-        _backend_dir(),
     ]
+    for candidate in builtin_candidates:
+        if candidate == _backend_dir() or _exists_dir(candidate):
+            roots.append(candidate)
+    # S6.7：config 追加（security.allowed_roots）
+    security = cfg.get("security") if isinstance(cfg.get("security"), dict) else {}
+    for value in ((security or {}).get("allowed_roots") or []):
+        text = str(value or "").strip()
+        if text:
+            roots.append(Path(text))
     res = cfg.get("resources") if isinstance(cfg.get("resources"), dict) else {}
     for key in ("llm_model_dir", "asr_model_dir"):
         value = str((res or {}).get(key) or "").strip()
